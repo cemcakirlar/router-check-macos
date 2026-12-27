@@ -3,6 +3,12 @@
 All notable changes to the Router Check for macOS project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### 🔧 Maintenance & Tooling
+- docs(agents): add repository AGENTS.md guide (PR #1)
+- docs: translate README to English and require English-only docs (PR #2)
+
 ## [v1.0.1] - 2026-09-24
 
 ### 🚀 Features
