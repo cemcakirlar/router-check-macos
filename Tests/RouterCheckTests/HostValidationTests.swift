@@ -251,6 +251,92 @@ final class HostValidationTests: XCTestCase {
         XCTAssertEqual(CapturingURLProtocol.requestCount, 0)
     }
 
+    // MARK: - Session cookie cleanup
+
+    private let testCookieDomains: Set<String> = ["192.168.0.1", "10.0.0.5", "fe80::1", "router.local"]
+
+    private func addTestCookie(domain: String, name: String = "session") {
+        let properties: [HTTPCookiePropertyKey: Any] = [
+            .domain: domain,
+            .path: "/",
+            .name: name,
+            .value: "stale-session",
+            .expires: Date().addingTimeInterval(3600)
+        ]
+        guard let cookie = HTTPCookie(properties: properties) else {
+            XCTFail("Could not create test cookie for domain \(domain)")
+            return
+        }
+        HTTPCookieStorage.shared.setCookie(cookie)
+    }
+
+    private func hasTestCookie(domain: String, name: String = "session") -> Bool {
+        (HTTPCookieStorage.shared.cookies ?? []).contains { cookie in
+            cookie.name == name && cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == domain
+        }
+    }
+
+    private func removeTestCookies() {
+        for cookie in HTTPCookieStorage.shared.cookies ?? [] {
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if testCookieDomains.contains(domain) {
+                HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+        }
+    }
+
+    func testResetSessionClearsCookiesForHostWithPort() async {
+        removeTestCookies()
+        defer { removeTestCookies() }
+        addTestCookie(domain: "192.168.0.1")
+        XCTAssertTrue(hasTestCookie(domain: "192.168.0.1"))
+
+        let client = ZTEClient(host: "192.168.0.1:8080")
+        await client.resetSession()
+
+        XCTAssertFalse(hasTestCookie(domain: "192.168.0.1"))
+    }
+
+    func testResetSessionClearsCookiesForBracketedIPv6Host() async {
+        removeTestCookies()
+        defer { removeTestCookies() }
+        addTestCookie(domain: "fe80::1")
+        XCTAssertTrue(hasTestCookie(domain: "fe80::1"))
+
+        let client = ZTEClient(host: "[fe80::1]")
+        await client.resetSession()
+        XCTAssertFalse(hasTestCookie(domain: "fe80::1"))
+
+        addTestCookie(domain: "fe80::1")
+        let portedClient = ZTEClient(host: "[fe80::1]:8080")
+        await portedClient.resetSession()
+        XCTAssertFalse(hasTestCookie(domain: "fe80::1"))
+    }
+
+    func testUpdateHostClearsOldHostCookiesBeforeSwitching() async {
+        removeTestCookies()
+        defer { removeTestCookies() }
+        addTestCookie(domain: "192.168.0.1")
+        addTestCookie(domain: "10.0.0.5")
+        XCTAssertTrue(hasTestCookie(domain: "192.168.0.1"))
+
+        let client = ZTEClient(host: "192.168.0.1:8080")
+        await client.updateHost("router.local:8080")
+
+        XCTAssertFalse(hasTestCookie(domain: "192.168.0.1"), "old host cookie must be removed on host change")
+        XCTAssertTrue(hasTestCookie(domain: "10.0.0.5"), "unrelated host cookies must be preserved")
+    }
+
+    func testHostOnlyValueStripsPortAndIPv6Brackets() {
+        XCTAssertEqual(ZTEClient.hostOnlyValue(from: "192.168.0.1:8080"), "192.168.0.1")
+        XCTAssertEqual(ZTEClient.hostOnlyValue(from: "192.168.0.1"), "192.168.0.1")
+        XCTAssertEqual(ZTEClient.hostOnlyValue(from: "[fe80::1]"), "fe80::1")
+        XCTAssertEqual(ZTEClient.hostOnlyValue(from: "[fe80::1]:8080"), "fe80::1")
+        XCTAssertEqual(ZTEClient.hostOnlyValue(from: "Router.Local"), "router.local")
+        XCTAssertNil(ZTEClient.hostOnlyValue(from: ""))
+        XCTAssertNil(ZTEClient.hostOnlyValue(from: "192.168.0.1/path"))
+    }
+
     // MARK: - Config load/save validation
 
     func testConfigStoreRejectsInvalidPersistedHostWithoutRewritingFile() throws {

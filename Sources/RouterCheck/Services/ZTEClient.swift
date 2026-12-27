@@ -87,20 +87,58 @@ public actor ZTEClient {
     public func updateHost(_ newHost: String) {
         let normalized = (try? RouterHostValidator.normalize(newHost)) ?? newHost
         if self.host != normalized {
+            clearCookies(forHost: self.host)
             self.host = normalized
             resetSession()
         }
     }
 
     public func resetSession() {
+        clearCookies(forHost: host)
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: cookieStorage, protocolClasses: protocolClasses))
+    }
+
+    private func clearCookies(forHost rawHost: String) {
+        let normalized = (try? RouterHostValidator.normalize(rawHost)) ?? rawHost
+        guard let hostOnly = Self.hostOnlyValue(from: normalized) else { return }
         if let cookies = cookieStorage.cookies {
             for cookie in cookies {
-                if cookie.domain.contains(host) {
+                let cookieDomain = Self.normalizedCookieDomain(cookie.domain)
+                if cookieDomain == hostOnly
+                    || cookieDomain.hasSuffix("." + hostOnly)
+                    || hostOnly.hasSuffix("." + cookieDomain) {
                     cookieStorage.deleteCookie(cookie)
                 }
             }
         }
-        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: cookieStorage, protocolClasses: protocolClasses))
+    }
+
+    /// Strips port and IPv6 brackets so the value can be compared with `HTTPCookie.domain`.
+    static func hostOnlyValue(from normalizedHost: String) -> String? {
+        let value = normalizedHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains("/") else { return nil }
+        if value.hasPrefix("[") {
+            guard let closeIndex = value.firstIndex(of: "]"), closeIndex > value.index(after: value.startIndex) else {
+                return nil
+            }
+            return String(value[value.index(after: value.startIndex)..<closeIndex]).lowercased()
+        }
+        if let colonIndex = value.lastIndex(of: ":") {
+            let hostPart = String(value[..<colonIndex])
+            return hostPart.isEmpty ? nil : hostPart.lowercased()
+        }
+        return value.lowercased()
+    }
+
+    private static func normalizedCookieDomain(_ domain: String) -> String {
+        var value = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while value.hasPrefix(".") {
+            value.removeFirst()
+        }
+        if value.hasPrefix("["), value.hasSuffix("]"), value.count > 2 {
+            value = String(value.dropFirst().dropLast())
+        }
+        return value
     }
 
     private var epochMs: Int64 {
