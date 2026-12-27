@@ -54,23 +54,40 @@ public actor ZTEClient {
     private var host: String
     private var session: URLSession
     private let cookieStorage: HTTPCookieStorage
+    private let protocolClasses: [AnyClass]?
 
     public init(host: String = "192.168.0.1") {
-        self.host = host
         let storage = HTTPCookieStorage.shared
+        self.host = (try? RouterHostValidator.normalize(host)) ?? host
         self.cookieStorage = storage
+        self.protocolClasses = nil
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: storage, protocolClasses: nil))
+    }
+
+    init(host: String, protocolClasses: [AnyClass]?) {
+        let storage = HTTPCookieStorage.shared
+        self.host = (try? RouterHostValidator.normalize(host)) ?? host
+        self.cookieStorage = storage
+        self.protocolClasses = protocolClasses
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: storage, protocolClasses: protocolClasses))
+    }
+
+    private static func makeConfiguration(cookieStorage: HTTPCookieStorage, protocolClasses: [AnyClass]?) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.default
-        config.httpCookieStorage = storage
+        config.httpCookieStorage = cookieStorage
         config.timeoutIntervalForRequest = 5.0
         config.timeoutIntervalForResource = 5.0
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        self.session = URLSession(configuration: config)
+        if let protocolClasses {
+            config.protocolClasses = protocolClasses
+        }
+        return config
     }
 
     public func updateHost(_ newHost: String) {
-        let trimmed = newHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        if self.host != trimmed {
-            self.host = trimmed
+        let normalized = (try? RouterHostValidator.normalize(newHost)) ?? newHost
+        if self.host != normalized {
+            self.host = normalized
             resetSession()
         }
     }
@@ -83,19 +100,14 @@ public actor ZTEClient {
                 }
             }
         }
-        let config = URLSessionConfiguration.default
-        config.httpCookieStorage = cookieStorage
-        config.timeoutIntervalForRequest = 5.0
-        config.timeoutIntervalForResource = 5.0
-        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        self.session = URLSession(configuration: config)
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: cookieStorage, protocolClasses: protocolClasses))
     }
 
     private var epochMs: Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
     }
 
-    private func applyHeaders(to request: inout URLRequest) {
+    private func applyHeaders(to request: inout URLRequest, host: String) {
         request.setValue("http://\(host)/index.html", forHTTPHeaderField: "Referer")
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
@@ -112,13 +124,14 @@ public actor ZTEClient {
         method: String = "GET",
         formData: [String: String]? = nil
     ) async throws -> (Data, String) {
-        guard let url = URL(string: "http://\(host)/goform\(path)") else {
+        let validatedHost = try RouterHostValidator.normalize(host)
+        guard let url = URL(string: "http://\(validatedHost)/goform\(path)") else {
             throw ZTEError.invalidURL
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-        applyHeaders(to: &request)
+        applyHeaders(to: &request, host: validatedHost)
 
         if let formData = formData, method == "POST" {
             request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")

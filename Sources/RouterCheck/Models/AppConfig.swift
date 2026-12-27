@@ -99,6 +99,17 @@ public struct AppConfig: Codable, Sendable, Equatable {
             return .default
         }
 
+        var needsRewrite = false
+        if let normalizedHost = try? RouterHostValidator.normalize(config.router_ip) {
+            if normalizedHost != config.router_ip {
+                config.router_ip = normalizedHost
+                needsRewrite = true
+            }
+        } else {
+            // An invalid persisted host must never be used for requests; empty means settings are needed.
+            config.router_ip = ""
+        }
+
         let stored = config.auto_refresh_interval
         let migrated = stored > maximumRefreshIntervalMinutes
             ? stored / legacyMillisecondsPerMinute
@@ -106,10 +117,11 @@ public struct AppConfig: Codable, Sendable, Equatable {
         let sanitized = sanitizedRefreshIntervalMinutes(migrated)
         if sanitized != stored {
             config.auto_refresh_interval = sanitized
-            // Never drop an unmigrated legacy plaintext password by rewriting this file here.
-            if config.router_password.isEmpty {
-                try? config.save(to: fileURL)
-            }
+            needsRewrite = true
+        }
+        // Never drop an unmigrated legacy plaintext password by rewriting this file here.
+        if needsRewrite && config.router_password.isEmpty {
+            try? config.save(to: fileURL)
         }
         return config
     }

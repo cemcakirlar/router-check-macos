@@ -16,6 +16,12 @@ public struct SettingsSheetView: View {
         self.store = store
     }
 
+    private let hostFormatHelp = "Kabul edilen biçimler: 192.168.0.1, 192.168.0.1:8080, router.local veya [fe80::1]:8080. http:// gibi şema, yol, sorgu, @ kullanıcı bilgisi ve boşluk/kontrol karakterleri kabul edilmez."
+
+    private var hostValidationError: String? {
+        RouterHostValidator.validationMessage(for: routerIp)
+    }
+
     private var settingsSaveBlockedReason: String? {
         if store.isRecoveryOperationActive {
             return "Kurtarma veya bağlantı geri yükleme sürerken ayarlar kaydedilemez."
@@ -53,6 +59,20 @@ public struct SettingsSheetView: View {
                 Section("Router Bağlantısı") {
                     TextField("Router IP / Host", text: $routerIp)
                         .textFieldStyle(.roundedBorder)
+                        .help(hostFormatHelp)
+
+                    if let hostValidationError {
+                        Text(hostValidationError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+
+                    Text(hostFormatHelp)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     SecureField("Router Şifresi", text: $routerPassword)
                         .textFieldStyle(.roundedBorder)

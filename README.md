@@ -31,7 +31,7 @@ A native macOS management and diagnostics app for ZTE mobile 4G/5G routers (MF28
   - Live status in the menu bar (for example, `🌐 4G   ⚡ 18.0 dB   📍 CID 123456`; missing SINR falls back to `-- dB` and missing Cell ID to `--`).
   - Popover with a signal bar, key metrics, manual refresh, opening the main window, starting Cell Recovery, and quitting the app.
 - **Settings Panel**:
-  - Router IP/Host and password configuration.
+  - Router IP/Host and password configuration. Accepted host formats: IPv4 (`192.168.0.1`), hostname (`router.local`), optional port (`192.168.0.1:8080`), or IPv6 (`[fe80::1]` / `[fe80::1]:8080`, with plain `fe80::1` normalized to bracketed form). Surrounding whitespace and a trailing slash are trimmed; schemes (`http://`), paths, queries, fragments, userinfo (`@`), and whitespace/control characters are rejected. Invalid hosts are shown inline and are not saved. If a persisted host is invalid, it is kept visible for correction and no network requests are made until it is fixed.
   - Adjustable automatic polling interval in minutes: range 1–1440 minutes with quick presets 1, 2, 5, 10, 15, and 30 minutes (legacy millisecond values are migrated automatically).
   - Theme selection (System, Dark, Light), auto-refresh on startup toggle, and main-window visibility on startup toggle.
   - Settings are persisted at `~/Library/Application Support/RouterCheck/config.json`.

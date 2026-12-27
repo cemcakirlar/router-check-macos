@@ -9,6 +9,7 @@ public enum ConfigStoreError: Error, LocalizedError, Equatable, Sendable {
     case keychainSaveFailed(String)
     case configSaveFailed(String)
     case passwordStateUnknown
+    case invalidHost(String)
 
     public var errorDescription: String? {
         switch self {
@@ -26,6 +27,8 @@ public enum ConfigStoreError: Error, LocalizedError, Equatable, Sendable {
             return "Ayar dosyası kaydedilemedi: \(reason)"
         case .passwordStateUnknown:
             return "Router şifresi Anahtar Zinciri'nden okunamadı. Lütfen router şifresini yeniden girin ve tekrar deneyin."
+        case .invalidHost(let host):
+            return "Geçersiz router adresi: \(host). Lütfen Ayarlar'dan geçerli bir adres girin."
         }
     }
 }
@@ -35,16 +38,24 @@ public struct ConfigLoadResult: Equatable, Sendable {
     public let warnings: [ConfigStoreError]
     /// False when the Keychain could not be read during load, so the in-memory password may not match it.
     public let passwordStateKnown: Bool
+    /// False when the persisted router host failed validation; settings need correction first.
+    public let isRouterHostValid: Bool
 
     public var warningMessage: String? {
         guard !warnings.isEmpty else { return nil }
         return warnings.map(\.localizedDescription).joined(separator: " ")
     }
 
-    public init(config: AppConfig, warnings: [ConfigStoreError], passwordStateKnown: Bool = true) {
+    public init(
+        config: AppConfig,
+        warnings: [ConfigStoreError],
+        passwordStateKnown: Bool = true,
+        isRouterHostValid: Bool = true
+    ) {
         self.config = config
         self.warnings = warnings
         self.passwordStateKnown = passwordStateKnown
+        self.isRouterHostValid = isRouterHostValid
     }
 }
 
@@ -77,6 +88,7 @@ public final class ConfigStore: @unchecked Sendable {
         var parsedConfigFile = false
         var legacyPassword: String?
         var needsRewrite = false
+        var routerHostValid = true
 
         if FileManager.default.fileExists(atPath: url.path) {
             do {
@@ -91,6 +103,16 @@ public final class ConfigStore: @unchecked Sendable {
                     if object.keys.contains("router_password") {
                         legacyPassword = decoded.router_password
                         needsRewrite = true
+                    }
+                    do {
+                        let normalizedHost = try RouterHostValidator.normalize(config.router_ip)
+                        if normalizedHost != config.router_ip {
+                            config.router_ip = normalizedHost
+                            needsRewrite = true
+                        }
+                    } catch {
+                        warnings.append(.invalidHost(config.router_ip))
+                        routerHostValid = false
                     }
                     let stored = config.auto_refresh_interval
                     let migrated = stored > AppConfig.maximumRefreshIntervalMinutes
@@ -173,12 +195,14 @@ public final class ConfigStore: @unchecked Sendable {
         return ConfigLoadResult(
             config: config,
             warnings: warnings,
-            passwordStateKnown: finalPasswordStateKnown
+            passwordStateKnown: finalPasswordStateKnown,
+            isRouterHostValid: routerHostValid
         )
     }
 
     public func save(_ config: AppConfig) throws {
         var normalized = config
+        normalized.router_ip = try RouterHostValidator.normalize(config.router_ip)
         normalized.auto_refresh_interval = AppConfig.sanitizedRefreshIntervalMinutes(config.auto_refresh_interval)
 
         let currentState = runtimeState.withLock { $0 }
