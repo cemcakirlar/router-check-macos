@@ -10,6 +10,7 @@ public struct SettingsSheetView: View {
     @State private var autoRefreshOnStartup: Bool = true
     @State private var showWindowOnStartup: Bool = true
     @State private var themeMode: String = "system"
+    @State private var saveErrorMessage: String?
 
     public init(store: RouterStore) {
         self.store = store
@@ -96,6 +97,22 @@ public struct SettingsSheetView: View {
             }
             .formStyle(.grouped)
 
+            if let errorMessage = saveErrorMessage ?? store.configErrorMessage {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .background(Color.red.opacity(0.1))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
             HStack {
                 Button("İptal") {
                     RouterStore.applyThemeMode(store.config.theme_mode)
@@ -114,7 +131,7 @@ public struct SettingsSheetView: View {
                 }
 
                 Button("Kaydet") {
-                    store.updateConfig(
+                    let saved = store.updateConfig(
                         ip: routerIp,
                         password: routerPassword,
                         intervalMinutes: AppConfig.sanitizedRefreshIntervalMinutes(refreshIntervalMinutes),
@@ -122,7 +139,12 @@ public struct SettingsSheetView: View {
                         mainWindowOnStartup: showWindowOnStartup ? "visible" : "hidden",
                         themeMode: themeMode
                     )
-                    dismiss()
+                    if saved {
+                        saveErrorMessage = nil
+                        dismiss()
+                    } else {
+                        saveErrorMessage = store.configErrorMessage ?? "Kaydetme engellendi."
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)

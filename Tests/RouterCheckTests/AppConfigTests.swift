@@ -191,7 +191,7 @@ final class AppConfigTests: XCTestCase {
             theme_mode: "light"
         )
 
-        config.save(to: url)
+        try config.save(to: url)
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
         XCTAssertEqual(AppConfig.load(from: url), config)
@@ -203,7 +203,7 @@ final class AppConfigTests: XCTestCase {
     func testRelaunchKeeps120MinuteInterval() throws {
         let url = configURL("relaunch-120.json")
         let settingsValue = AppConfig.sanitizedRefreshIntervalMinutes(120)
-        AppConfig(auto_refresh_interval: settingsValue).save(to: url)
+        try AppConfig(auto_refresh_interval: settingsValue).save(to: url)
 
         let afterFirstRelaunch = AppConfig.load(from: url)
         let afterSecondRelaunch = AppConfig.load(from: url)
@@ -217,7 +217,7 @@ final class AppConfigTests: XCTestCase {
     func testSettingsValueAboveMaximumIsClampedBeforeSavingAndOnRelaunch() throws {
         let url = configURL("relaunch-1441.json")
         let settingsValue = AppConfig.sanitizedRefreshIntervalMinutes(1441)
-        AppConfig(auto_refresh_interval: settingsValue).save(to: url)
+        try AppConfig(auto_refresh_interval: settingsValue).save(to: url)
 
         let afterRelaunch = AppConfig.load(from: url)
 
