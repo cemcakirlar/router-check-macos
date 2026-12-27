@@ -9,6 +9,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "RouterCheck"
+        ),
+        .testTarget(
+            name: "RouterCheckTests",
+            dependencies: ["RouterCheck"]
         )
     ]
 )
