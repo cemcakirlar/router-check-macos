@@ -19,7 +19,13 @@ DRY_RUN=false
 NO_PUSH=false
 SKIP_BUILD=false
 ALLOW_DIRTY=false
+RECONCILE_UNRELEASED=false
 BUMP_TYPE="patch"
+RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
+
+VERSION_FILE="$PROJECT_ROOT/VERSION"
+BUILD_FILE="$PROJECT_ROOT/BUILD_NUMBER"
+CHANGELOG_FILE="$PROJECT_ROOT/CHANGELOG.md"
 
 print_help() {
     cat <<EOF
@@ -33,16 +39,21 @@ Options:
   minor                  : Bump minor version (e.g. 1.0.0 -> 1.1.0)
   major                  : Bump major version (e.g. 1.0.0 -> 2.0.0)
   <X.Y.Z>                : Specify exact SemVer version (e.g. 1.2.0)
-  --dry-run              : Simulate all steps without making permanent changes
+  --dry-run              : Simulate all steps without writing files, commits, tags, or pushing
   --no-push              : Commit and tag locally, but do not push to remote or GitHub
   --skip-build           : Skip build and packaging step
   --allow-dirty          : Allow running with uncommitted git working tree
+  --reconcile-unreleased : Confirm owner-approved CHANGELOG [Unreleased] reconciliation;
+                           required for real releases while that section exists
   --help, -h             : Show this help message
 
+Environment:
+  RELEASE_BRANCH         : Branch releases must run from (default: main)
+
 Examples:
-  ./scripts/release.sh patch
-  ./scripts/release.sh minor --dry-run
-  ./scripts/release.sh 1.2.0 --no-push
+  ./scripts/release.sh patch --dry-run
+  ./scripts/release.sh minor --reconcile-unreleased
+  ./scripts/release.sh 1.2.0 --no-push --skip-build
 EOF
 }
 
@@ -63,6 +74,9 @@ for arg in "$@"; do
             ;;
         --allow-dirty)
             ALLOW_DIRTY=true
+            ;;
+        --reconcile-unreleased)
+            RECONCILE_UNRELEASED=true
             ;;
         --help|-h)
             print_help
@@ -118,10 +132,20 @@ if [ "$ALLOW_DIRTY" = false ] && [ "$DRY_RUN" = false ]; then
     fi
 fi
 
-# Active branch check
-CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
-if [ "$CURRENT_BRANCH" != "main" ]; then
-    echo -e "${YELLOW}⚠️  Current branch is '${CURRENT_BRANCH}' (Recommended: 'main').${NC}"
+# Active branch check: releases must run from the configured release branch.
+CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+if [ "$CURRENT_BRANCH" != "$RELEASE_BRANCH" ]; then
+    echo -e "${RED}❌ Releases must run from '${RELEASE_BRANCH}' (current branch: '${CURRENT_BRANCH:-detached}').${NC}"
+    echo -e "   Check out '${RELEASE_BRANCH}' or set RELEASE_BRANCH explicitly."
+    exit 1
+fi
+
+if [ "$DRY_RUN" = false ] && [ -f "$CHANGELOG_FILE" ] && grep -q '^## \[Unreleased\]' "$CHANGELOG_FILE"; then
+    if [ "$RECONCILE_UNRELEASED" = false ]; then
+        echo -e "${RED}❌ CHANGELOG.md still contains a ## [Unreleased] section.${NC}"
+        echo -e "   Reconcile it during an owner-approved release, then re-run with --reconcile-unreleased."
+        exit 1
+    fi
 fi
 
 echo -e "${GREEN}✅ Environment checks passed.${NC}"
@@ -130,9 +154,6 @@ echo -e "${GREEN}✅ Environment checks passed.${NC}"
 # STEP 2: VERSION CALCULATION (SEMVER)
 # ==============================================================================
 echo -e "\n${BLUE}${BOLD}[2/7] Semantic Versioning (SemVer)...${NC}"
-
-VERSION_FILE="$PROJECT_ROOT/VERSION"
-BUILD_FILE="$PROJECT_ROOT/BUILD_NUMBER"
 
 CURRENT_VERSION=$(cat "$VERSION_FILE" 2>/dev/null || echo "1.0.0")
 CURRENT_BUILD=$(cat "$BUILD_FILE" 2>/dev/null || echo "1")
@@ -168,17 +189,27 @@ NEW_BUILD=$((CURRENT_BUILD + 1))
 echo -e "   Current Version : ${BOLD}v${CURRENT_VERSION} (Build ${CURRENT_BUILD})${NC}"
 echo -e "   New Version     : ${GREEN}${BOLD}v${NEW_VERSION} (Build ${NEW_BUILD})${NC}"
 
+TAG_NAME="v${NEW_VERSION}"
+if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
+    echo -e "${RED}❌ Tag ${TAG_NAME} already exists locally. Refusing to overwrite an existing tag.${NC}"
+    exit 1
+fi
+
+HAS_REMOTE=$(git remote 2>/dev/null || true)
+if [ -n "$HAS_REMOTE" ] && [ "$NO_PUSH" = false ] && [ "$DRY_RUN" = false ]; then
+    REMOTE_TAG=$(git ls-remote --tags origin "refs/tags/${TAG_NAME}" 2>/dev/null || true)
+    if [ -n "$REMOTE_TAG" ]; then
+        echo -e "${RED}❌ Tag ${TAG_NAME} already exists on origin. Refusing to overwrite an existing tag.${NC}"
+        exit 1
+    fi
+fi
+
 # ==============================================================================
 # STEP 3: CONVENTIONAL COMMITS & CHANGELOG GENERATION
 # ==============================================================================
 echo -e "\n${BLUE}${BOLD}[3/7] Parsing Conventional Commits & Generating Changelog...${NC}"
 
 PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-
-# If re-releasing the current tag, find the tag before it
-if [ "$PREV_TAG" = "v${NEW_VERSION}" ]; then
-    PREV_TAG=$(git describe --tags --abbrev=0 "v${NEW_VERSION}^" 2>/dev/null || echo "")
-fi
 
 LOG_RANGE="HEAD"
 if [ -n "$PREV_TAG" ]; then
@@ -275,20 +306,33 @@ if [ ${#FEATS[@]} -eq 0 ] && [ ${#FIXES[@]} -eq 0 ] && [ ${#PERFS[@]} -eq 0 ] &&
 fi
 
 BUILD_DIR="$PROJECT_ROOT/.build"
-mkdir -p "$BUILD_DIR"
-RELEASE_NOTES_FILE="$BUILD_DIR/release-notes-v${NEW_VERSION}.md"
-printf "%b" "$RELEASE_NOTES" > "$RELEASE_NOTES_FILE"
+if [ "$DRY_RUN" = false ]; then
+    mkdir -p "$BUILD_DIR"
+    RELEASE_NOTES_FILE="$BUILD_DIR/release-notes-v${NEW_VERSION}.md"
+    printf "%b" "$RELEASE_NOTES" > "$RELEASE_NOTES_FILE"
+    echo -e "   📄 Release Notes Prepared (${RELEASE_NOTES_FILE})"
+else
+    RELEASE_NOTES_FILE=""
+    echo -e "${YELLOW}ℹ️  DRY-RUN: Release notes not written to disk.${NC}"
+fi
 
-echo -e "   📄 Release Notes Prepared (${RELEASE_NOTES_FILE})"
-
-CHANGELOG_FILE="$PROJECT_ROOT/CHANGELOG.md"
 HEADER="# Changelog\n\nAll notable changes to the Router Check for macOS project will be documented in this file.\nThe format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n"
 
 if [ "$DRY_RUN" = false ]; then
     if [ ! -f "$CHANGELOG_FILE" ]; then
         printf "%b\n%b\n" "$HEADER" "$RELEASE_NOTES" > "$CHANGELOG_FILE"
     elif ! grep -q "## \[v${NEW_VERSION}\]" "$CHANGELOG_FILE"; then
-        BODY=$(awk 'NR>4' "$CHANGELOG_FILE" 2>/dev/null || cat "$CHANGELOG_FILE")
+        if [ "$RECONCILE_UNRELEASED" = true ] && grep -q '^## \[Unreleased\]' "$CHANGELOG_FILE"; then
+            BODY=$(awk '
+                NR <= 4 { next }
+                /^## \[Unreleased\]/ { skip = 1; next }
+                skip && /^## \[/ { skip = 0 }
+                skip { next }
+                { print }
+            ' "$CHANGELOG_FILE" 2>/dev/null || cat "$CHANGELOG_FILE")
+        else
+            BODY=$(awk 'NR>4' "$CHANGELOG_FILE" 2>/dev/null || cat "$CHANGELOG_FILE")
+        fi
         printf "%b\n%b\n%s\n" "$HEADER" "$RELEASE_NOTES" "$BODY" > "$CHANGELOG_FILE"
     fi
     echo -e "${GREEN}✅ CHANGELOG.md updated.${NC}"
@@ -332,22 +376,36 @@ fi
 # ==============================================================================
 echo -e "\n${BLUE}${BOLD}[6/7] Creating Git Commit and Tag...${NC}"
 
-TAG_NAME="v${NEW_VERSION}"
 COMMIT_MSG="chore(release): ${TAG_NAME}"
 
 if [ "$DRY_RUN" = false ]; then
-    git add "$VERSION_FILE" "$BUILD_FILE" "$CHANGELOG_FILE"
-    git commit -m "$COMMIT_MSG" || true
+    if ! git add "$VERSION_FILE" "$BUILD_FILE" "$CHANGELOG_FILE"; then
+        echo -e "${RED}❌ Failed to stage release files.${NC}"
+        exit 1
+    fi
+    if ! git commit -m "$COMMIT_MSG"; then
+        echo -e "${RED}❌ Release commit failed. Aborting before tag creation.${NC}"
+        exit 1
+    fi
+    RELEASE_COMMIT=$(git rev-parse HEAD)
     echo -e "   ✅ Commit created: ${BOLD}${COMMIT_MSG}${NC}"
 
-    if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
-        echo -e "${YELLOW}⚠️  Tag ${TAG_NAME} already exists, overwriting...${NC}"
-        git tag -d "$TAG_NAME" > /dev/null 2>&1 || true
+    if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
+        echo -e "${RED}❌ Tag ${TAG_NAME} already exists. Refusing to overwrite an existing tag.${NC}"
+        exit 1
     fi
-    git tag -a "$TAG_NAME" -m "Release ${TAG_NAME}"
+    if ! git tag -a "$TAG_NAME" -m "Release ${TAG_NAME}"; then
+        echo -e "${RED}❌ Failed to create tag ${TAG_NAME}.${NC}"
+        exit 1
+    fi
+    TAG_COMMIT=$(git rev-list -n 1 "$TAG_NAME")
+    if [ "$TAG_COMMIT" != "$RELEASE_COMMIT" ]; then
+        echo -e "${RED}❌ Tag ${TAG_NAME} points to ${TAG_COMMIT}, expected ${RELEASE_COMMIT}.${NC}"
+        exit 1
+    fi
     echo -e "${GREEN}✅ Git tag created: ${BOLD}${TAG_NAME}${NC}"
 else
-    echo -e "${YELLOW}ℹ️  DRY-RUN: 'git commit -m \"${COMMIT_MSG}\"' and 'git tag -a ${TAG_NAME}' skipped.${NC}"
+    echo -e "${YELLOW}ℹ️  DRY-RUN: git commit/tag skipped (no files, commits, or tags created).${NC}"
 fi
 
 # ==============================================================================
@@ -355,40 +413,46 @@ fi
 # ==============================================================================
 echo -e "\n${BLUE}${BOLD}[7/7] Git Push and GitHub Release...${NC}"
 
-HAS_REMOTE=$(git remote 2>/dev/null || true)
-
 if [ "$NO_PUSH" = false ] && [ "$DRY_RUN" = false ] && [ -n "$HAS_REMOTE" ]; then
-    echo -e "${BLUE}📤 Pushing git branch and tags to origin...${NC}"
+    echo -e "${BLUE}📤 Pushing git branch and tag to origin...${NC}"
     git push origin "$CURRENT_BRANCH"
-    git push origin "$TAG_NAME" --force
+    git push origin "$TAG_NAME"
     echo -e "${GREEN}✅ Git push completed.${NC}"
 
     if command -v gh > /dev/null 2>&1; then
         echo -e "${BLUE}🚀 Publishing GitHub Release via gh CLI...${NC}"
 
-        ASSETS=()
-        if [ -f "$DIST_ZIP" ]; then
-            ASSETS+=("$DIST_ZIP")
-        fi
-        if [ -f "$DIST_SHA" ]; then
-            ASSETS+=("$DIST_SHA")
-        fi
-
-        if gh release view "$TAG_NAME" > /dev/null 2>&1; then
-            echo -e "${YELLOW}ℹ️  Updating existing GitHub release...${NC}"
-            gh release edit "$TAG_NAME" --title "Router Check ${TAG_NAME}" --notes-file "$RELEASE_NOTES_FILE"
-            if [ ${#ASSETS[@]} -gt 0 ]; then
-                gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
-            fi
+        if [ ! -f "$DIST_ZIP" ] && [ ! -f "$DIST_SHA" ]; then
+            echo -e "${YELLOW}⚠️  No release assets found; skipping GitHub Release creation/attachment.${NC}"
         else
-            gh release create "$TAG_NAME" \
-                "${ASSETS[@]}" \
-                --title "Router Check ${TAG_NAME}" \
-                --notes-file "$RELEASE_NOTES_FILE"
-        fi
+            if gh release view "$TAG_NAME" > /dev/null 2>&1; then
+                echo -e "${YELLOW}ℹ️  Updating existing GitHub release...${NC}"
+                gh release edit "$TAG_NAME" --title "Router Check ${TAG_NAME}" --notes-file "$RELEASE_NOTES_FILE"
+                if [ -f "$DIST_ZIP" ]; then
+                    gh release upload "$TAG_NAME" "$DIST_ZIP" --clobber
+                fi
+                if [ -f "$DIST_SHA" ]; then
+                    gh release upload "$TAG_NAME" "$DIST_SHA" --clobber
+                fi
+            else
+                if [ -f "$DIST_ZIP" ] && [ -f "$DIST_SHA" ]; then
+                    gh release create "$TAG_NAME" "$DIST_ZIP" "$DIST_SHA" \
+                        --title "Router Check ${TAG_NAME}" \
+                        --notes-file "$RELEASE_NOTES_FILE"
+                elif [ -f "$DIST_ZIP" ]; then
+                    gh release create "$TAG_NAME" "$DIST_ZIP" \
+                        --title "Router Check ${TAG_NAME}" \
+                        --notes-file "$RELEASE_NOTES_FILE"
+                else
+                    gh release create "$TAG_NAME" "$DIST_SHA" \
+                        --title "Router Check ${TAG_NAME}" \
+                        --notes-file "$RELEASE_NOTES_FILE"
+                fi
+            fi
 
-        echo -e "${GREEN}✅ GitHub Release created successfully!${NC}"
-        gh release view "$TAG_NAME" --web 2>/dev/null || true
+            echo -e "${GREEN}✅ GitHub Release created successfully!${NC}"
+            gh release view "$TAG_NAME" --web 2>/dev/null || true
+        fi
     fi
 else
     echo -e "${YELLOW}ℹ️  Remote push or GitHub release skipped (${NO_PUSH:+--no-push }${DRY_RUN:+--dry-run }${HAS_REMOTE:-no git remote configured}).${NC}"
