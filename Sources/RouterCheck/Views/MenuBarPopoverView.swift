@@ -74,6 +74,39 @@ public struct MenuBarPopoverView: View {
                 .help("Anlık veriyi yenile")
             }
 
+            // Recovery banner if active or finished
+            if store.recoveryStep != .idle {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: recoveryBannerIcon)
+                            .foregroundStyle(recoveryBannerColor)
+                        Text(store.recoveryMessage.isEmpty ? "Hücre kurtarma işlemi devam ediyor..." : store.recoveryMessage)
+                            .font(.caption2)
+                            .foregroundStyle(.primary)
+                            .lineLimit(store.recoveryStep == .cleanupFailed ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .help(store.recoveryMessage)
+                    }
+                    if store.recoveryStep == .cleanupFailed {
+                        Button {
+                            Task { await store.retryRecoveryCleanup() }
+                        } label: {
+                            Text(store.isRecoveryCleanupRetrying ? "Geri Yükleniyor..." : "Bağlantıyı Geri Yükle")
+                                .font(.caption2)
+                                .fontWeight(.medium)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .disabled(store.isRecoveryCleanupRetrying)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(recoveryBannerColor.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
             if store.status != .connected {
                 VStack(spacing: 10) {
                     Image(systemName: "antenna.radiowaves.left.and.right.slash")
@@ -96,39 +129,6 @@ public struct MenuBarPopoverView: View {
                 }
                 .padding(.vertical, 16)
             } else {
-                // Recovery banner if active or finished
-                if store.recoveryStep != .idle {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: recoveryBannerIcon)
-                                .foregroundStyle(recoveryBannerColor)
-                            Text(store.recoveryMessage.isEmpty ? "Hücre kurtarma işlemi devam ediyor..." : store.recoveryMessage)
-                                .font(.caption2)
-                                .foregroundStyle(.primary)
-                                .lineLimit(store.recoveryStep == .cleanupFailed ? nil : 2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                                .help(store.recoveryMessage)
-                        }
-                        if store.recoveryStep == .cleanupFailed {
-                            Button {
-                                Task { await store.retryRecoveryCleanup() }
-                            } label: {
-                                Text(store.isRecoveryCleanupRetrying ? "Geri Yükleniyor..." : "Bağlantıyı Geri Yükle")
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                            .disabled(store.isRecoveryCleanupRetrying)
-                        }
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(recoveryBannerColor.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
                 // Top Signal Bar (Mirrors BatterySOCView in Deye)
                 VStack(spacing: 8) {
                     HStack {

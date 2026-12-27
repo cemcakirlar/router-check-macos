@@ -72,6 +72,7 @@ public final class RouterStore {
     private let recoveryClock: RecoveryClock
     private var pollingTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
+    private var inFlightLoginTask: Task<Void, Never>?
 
     public var colorScheme: ColorScheme? {
         switch config.theme_mode {
@@ -188,7 +189,10 @@ public final class RouterStore {
         await performTrackedRefresh()
     }
 
-    private func waitForInFlightRefresh() async {
+    private func waitForInFlightNetworkWork() async {
+        if let task = inFlightLoginTask {
+            await task.value
+        }
         if let task = inFlightRefreshTask {
             await task.value
         }
@@ -271,7 +275,23 @@ public final class RouterStore {
 
     public func login() async {
         guard !isRecoveryOperationActive else { return }
+        if let task = inFlightLoginTask {
+            await task.value
+            return
+        }
         status = .loggingIn
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.performLogin()
+        }
+        inFlightLoginTask = task
+        await task.value
+    }
+
+    private func performLogin() async {
+        defer {
+            inFlightLoginTask = nil
+        }
         do {
             try await client.login(password: config.router_password)
             await refresh()
@@ -343,7 +363,7 @@ public final class RouterStore {
         if autoRefresh {
             await stopPollingAndWait()
         }
-        await waitForInFlightRefresh()
+        await waitForInFlightNetworkWork()
 
         if status != .connected {
             await performTrackedRefresh()
@@ -402,7 +422,7 @@ public final class RouterStore {
         if autoRefresh {
             await stopPollingAndWait()
         }
-        await waitForInFlightRefresh()
+        await waitForInFlightNetworkWork()
 
         let result = await CellRecoveryWorkflow.restoreNetwork(using: client)
         isRecoveryCleanupRetrying = false

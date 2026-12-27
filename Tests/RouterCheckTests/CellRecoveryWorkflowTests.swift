@@ -285,6 +285,38 @@ final class CellRecoveryWorkflowTests: XCTestCase {
         XCTAssertEqual(clock.sleeps, [])
     }
 
+    func testCancelDuring4GVerificationFetchDoesNotConnectBeforeCleanup() async {
+        let client = MockRouterClient()
+        let clock = TestRecoveryClock()
+        let flag = AbortFlag()
+        let networkFetchCount = LockedCounter()
+        await client.setOnEvent { [flag] event in
+            if event == "fetch:network_type" {
+                networkFetchCount.increment()
+                if networkFetchCount.value == 2 {
+                    flag.requestAbort()
+                }
+            }
+        }
+
+        let result = await runWorkflow(client: client, clock: clock, flag: flag)
+
+        XCTAssertEqual(result.outcome, .cancelled(cleanup: succeededCleanup()))
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events, [
+            "disconnect",
+            "fetch:ppp_status",
+            "bearer:Only_WCDMA",
+            "fetch:network_type",
+            "bearer:NETWORK_auto",
+            "fetch:network_type",
+            "bearer:NETWORK_auto",
+            "connect"
+        ])
+        XCTAssertEqual(events.filter { $0 == "connect" }.count, 1)
+        XCTAssertEqual(clock.sleeps, [1_000_000_000, 2_000_000_000, 2_000_000_000])
+    }
+
     func testCancelDuringDisconnectVerificationDoesNotSwitchTo3G() async {
         let client = MockRouterClient()
         let clock = TestRecoveryClock()

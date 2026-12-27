@@ -88,6 +88,38 @@ final class RecoveryStoreTests: XCTestCase {
         XCTAssertFalse(store.isRecoveryOperationActive)
     }
 
+    func testRecoveryWaitsForInFlightLoginBeforeNetworkCommands() async {
+        let client = MockRouterClient()
+        let loginGate = AsyncGate()
+        let loginStarted = AsyncSignal()
+        await client.setGate(loginGate, for: "login")
+        await client.setSignal(loginStarted, for: "login")
+        let store = makeStore(client: client)
+        store.status = .offline
+
+        let loginTask = Task { await store.login() }
+        await loginStarted.wait()
+        XCTAssertEqual(store.status, .loggingIn)
+
+        let recoveryTask = Task { await store.startCellRecovery() }
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(store.recoveryStep, .disconnecting)
+        let eventsBeforeRecoveryProceeds = await client.recordedEvents()
+        XCTAssertEqual(eventsBeforeRecoveryProceeds, ["login"])
+
+        await loginGate.open()
+        await loginTask.value
+        await recoveryTask.value
+
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.first, "login")
+        XCTAssertFalse(store.isRecovering)
+        XCTAssertEqual(store.recoveryStep, .completed)
+    }
+
     func testCleanupFailureAllowsQuitAndRetryBlocksUntilFinished() async {
         let client = MockRouterClient()
         await client.setBearerFailure("3g switch failed", for: "Only_WCDMA", times: 1)
