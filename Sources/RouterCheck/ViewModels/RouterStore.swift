@@ -509,12 +509,13 @@ public final class RouterStore {
     ) {
         guard !isRecoveryOperationActive else { return }
         let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitizedInterval = AppConfig.sanitizedRefreshIntervalMinutes(intervalMinutes)
         let hostChanged = (config.router_ip != trimmedIp)
-        let intervalChanged = (config.auto_refresh_interval != max(intervalMinutes, 1))
+        let intervalChanged = (config.auto_refresh_interval != sanitizedInterval)
 
         config.router_ip = trimmedIp
         config.router_password = password
-        config.auto_refresh_interval = max(intervalMinutes, 1)
+        config.auto_refresh_interval = sanitizedInterval
         config.auto_refresh_on_startup = autoRefreshOnStartup
         config.main_window_on_startup = mainWindowOnStartup
         config.theme_mode = themeMode

@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 🐛 Bug Fixes
 - fix(window): stop snapping resized windows back to the default size (#15)
+- fix(config): preserve polling intervals above 60 minutes and enforce 1...1440 minutes (#4)
 - fix(recovery): restore router state after Cell Recovery failure, cancel, or quit (#5)
 
 ### 🔧 Maintenance & Tooling

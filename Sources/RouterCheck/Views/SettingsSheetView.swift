@@ -6,7 +6,7 @@ public struct SettingsSheetView: View {
 
     @State private var routerIp: String = ""
     @State private var routerPassword: String = ""
-    @State private var refreshIntervalMinutes: Int = 1
+    @State private var refreshIntervalMinutes: Int = AppConfig.minimumRefreshIntervalMinutes
     @State private var autoRefreshOnStartup: Bool = true
     @State private var showWindowOnStartup: Bool = true
     @State private var themeMode: String = "system"
@@ -53,7 +53,7 @@ public struct SettingsSheetView: View {
                                 .frame(width: 70)
                                 .labelsHidden()
 
-                            Stepper("", value: $refreshIntervalMinutes, in: 1...1440)
+                            Stepper("", value: $refreshIntervalMinutes, in: AppConfig.minimumRefreshIntervalMinutes...AppConfig.maximumRefreshIntervalMinutes)
                                 .labelsHidden()
 
                             Text("dakika")
@@ -117,7 +117,7 @@ public struct SettingsSheetView: View {
                     store.updateConfig(
                         ip: routerIp,
                         password: routerPassword,
-                        intervalMinutes: max(refreshIntervalMinutes, 1),
+                        intervalMinutes: AppConfig.sanitizedRefreshIntervalMinutes(refreshIntervalMinutes),
                         autoRefreshOnStartup: autoRefreshOnStartup,
                         mainWindowOnStartup: showWindowOnStartup ? "visible" : "hidden",
                         themeMode: themeMode
