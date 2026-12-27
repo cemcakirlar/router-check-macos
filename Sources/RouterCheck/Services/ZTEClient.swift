@@ -125,11 +125,22 @@ public actor ZTEClient {
             request.httpBody = Data(FormURLEncoder.body(from: formData).utf8)
         }
 
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            if Task.isCancelled || error is CancellationError {
+                throw CancellationError()
+            }
+            let nsError = error as NSError
+            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+                throw CancellationError()
+            }
             throw ZTEError.networkError(error.localizedDescription)
         }
 

@@ -118,6 +118,10 @@ actor MockRouterClient: RouterClient {
     private var networkIndex = 0
     private var fetchError: StubRouterError?
     private var fetchZTEError: ZTEError?
+    private var fetchCancellationError = false
+    private var fetchURLError: URLError?
+    private var connectCancellationError = false
+    private var connectURLError: URLError?
     private var onEvent: (@Sendable (String) -> Void)?
     private var gates: [String: AsyncGate] = [:]
     private var signals: [String: AsyncSignal] = [:]
@@ -150,6 +154,22 @@ actor MockRouterClient: RouterClient {
 
     func setFetchZTEError(_ error: ZTEError?) {
         fetchZTEError = error
+    }
+
+    func setFetchCancellationError(_ enabled: Bool) {
+        fetchCancellationError = enabled
+    }
+
+    func setFetchURLError(_ error: URLError?) {
+        fetchURLError = error
+    }
+
+    func setConnectCancellationError(_ enabled: Bool) {
+        connectCancellationError = enabled
+    }
+
+    func setConnectURLError(_ error: URLError?) {
+        connectURLError = error
     }
 
     func setTelemetry(_ data: RouterData) {
@@ -202,6 +222,12 @@ actor MockRouterClient: RouterClient {
 
     func connectNetwork() async throws {
         await record("connect")
+        if connectCancellationError {
+            throw CancellationError()
+        }
+        if let connectURLError {
+            throw connectURLError
+        }
         if connectFailuresRemaining > 0 {
             connectFailuresRemaining -= 1
             throw connectError ?? StubRouterError(message: "mock connect failure")
@@ -246,6 +272,12 @@ actor MockRouterClient: RouterClient {
     func fetchRouterData() async throws -> RouterData {
         let response = telemetry
         await record("fetch:default")
+        if fetchCancellationError {
+            throw CancellationError()
+        }
+        if let fetchURLError {
+            throw fetchURLError
+        }
         if let fetchZTEError {
             throw fetchZTEError
         }
