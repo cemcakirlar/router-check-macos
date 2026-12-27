@@ -104,6 +104,8 @@ public struct DashboardView: View {
                     }
                 }
                 .padding(16)
+                .opacity(store.dataFreshness == .stale || store.dataFreshness == .paused ? 0.55 : 1.0)
+                .animation(.easeInOut(duration: 0.2), value: store.dataFreshness)
             }
             .scrollBounceBehavior(.basedOnSize)
         }

@@ -23,6 +23,9 @@ public struct SettingsSheetView: View {
         if store.isActionInFlight || store.pendingConfirmation != nil {
             return "İşlem sürerken ayarlar kaydedilemez."
         }
+        if store.isReconnectingAfterSettingsChange {
+            return "Yeni router bağlantısı kuruluyor; ayarlar şimdi kaydedilemez."
+        }
         return nil
     }
 

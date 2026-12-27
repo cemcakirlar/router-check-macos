@@ -75,6 +75,13 @@ public struct PendingConfirmation: Equatable, Sendable {
     }
 }
 
+public enum DataFreshness: Equatable, Sendable {
+    case unavailable
+    case live
+    case stale
+    case paused
+}
+
 public enum ConnectionStatus: Equatable, Sendable {
     case offline
     case connecting
@@ -110,8 +117,19 @@ public final class RouterStore {
     public var status: ConnectionStatus = .offline
     public var isRefreshing: Bool = false
     public var autoRefresh: Bool = true
+    /// Timestamp of the last successful refresh; stale data keeps its old timestamp.
     public var lastUpdate: Date?
+    /// True after the latest refresh failed; old data remains visible but is marked stale.
+    public private(set) var lastRefreshFailed: Bool = false
     public var errorMessage: String?
+
+    /// Explicit freshness of the displayed telemetry, independent of `status`.
+    public var dataFreshness: DataFreshness {
+        guard routerData != nil else { return .unavailable }
+        if lastRefreshFailed { return .stale }
+        if !autoRefresh { return .paused }
+        return .live
+    }
     /// Latest config load/save warning or error shown in the UI. Cleared after a successful save or dismissal.
     public var configErrorMessage: String?
     /// Visible result of the latest manual action, independent of `status`.
@@ -123,6 +141,10 @@ public final class RouterStore {
 
     public var isActionInFlight: Bool {
         activeAction != nil
+    }
+
+    public var isReconnectingAfterSettingsChange: Bool {
+        isReconfiguringAfterSettingsChange
     }
 
     // Sparklines history (max 50 items)
@@ -160,6 +182,9 @@ public final class RouterStore {
     private var pollingTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
     private var inFlightLoginTask: Task<Void, Never>?
+    private var refreshGeneration: UInt64 = 0
+    private var isReconfiguringAfterSettingsChange = false
+    private var shouldRefreshAfterDeferredReconnect = false
 
     public var colorScheme: ColorScheme? {
         switch config.theme_mode {
@@ -240,13 +265,25 @@ public final class RouterStore {
     // MARK: - Polling Management
 
     public func startPolling() {
-        guard !isRecoveryOperationActive, activeAction == nil else { return }
+        guard !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
         stopPolling()
         autoRefresh = true
-        pollingTask = Task { [weak self] in
+        pollingTask = makePollingTask(refreshImmediately: true)
+    }
+
+    private func restartPollingTimer() {
+        guard autoRefresh, !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
+        pollingTask?.cancel()
+        pollingTask = makePollingTask(refreshImmediately: false)
+    }
+
+    private func makePollingTask(refreshImmediately: Bool) -> Task<Void, Never> {
+        Task { [weak self] in
             guard let self = self else { return }
-            // Immediately perform a refresh upon starting or resuming polling
-            await self.refresh()
+            if refreshImmediately {
+                // Immediately perform a refresh upon starting or resuming polling
+                await self.refresh()
+            }
 
             while !Task.isCancelled {
                 let interval = self.config.refreshIntervalSeconds
@@ -272,6 +309,7 @@ public final class RouterStore {
     }
 
     public func toggleAutoRefresh() {
+        guard !isReconfiguringAfterSettingsChange else { return }
         if autoRefresh {
             stopPolling()
         } else {
@@ -282,7 +320,7 @@ public final class RouterStore {
     // MARK: - Refresh & Telemetry Fetching
 
     public func refresh() async {
-        guard !isRecoveryOperationActive, activeAction == nil else { return }
+        guard !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
         await performTrackedRefresh()
     }
 
@@ -311,9 +349,14 @@ public final class RouterStore {
     private func performRefresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
+        let generation = refreshGeneration
         defer {
             isRefreshing = false
             inFlightRefreshTask = nil
+        }
+
+        func isStillCurrent() -> Bool {
+            generation == refreshGeneration && !Task.isCancelled
         }
 
         do {
@@ -326,21 +369,28 @@ public final class RouterStore {
                 data = try await client.fetchRouterData()
             } catch ZTEError.notLoggedIn {
                 // Needs authentication
+                guard isStillCurrent() else { return }
                 status = .loggingIn
                 try await client.login(password: config.router_password)
+                guard isStillCurrent() else { return }
                 data = try await client.fetchRouterData()
             }
+            guard isStillCurrent() else { return }
 
             // Verify if authentication was required (e.g. empty network_provider on MF286R)
             if data.network_provider == nil || data.network_provider?.isEmpty == true {
                 status = .loggingIn
                 try await client.login(password: config.router_password)
+                guard isStillCurrent() else { return }
                 data = try await client.fetchRouterData()
+                guard isStillCurrent() else { return }
             }
 
+            guard isStillCurrent() else { return }
             self.routerData = data
             self.status = .connected
             self.lastUpdate = Date()
+            self.lastRefreshFailed = false
             self.errorMessage = nil
 
             // Append Sparklines
@@ -362,42 +412,69 @@ public final class RouterStore {
             }
 
         } catch {
+            guard isStillCurrent() else { return }
             let desc = error.localizedDescription
             self.status = .error(desc)
             self.errorMessage = desc
+            self.lastRefreshFailed = true
         }
     }
 
     // MARK: - Action State and Confirmation
 
     private func beginAction(_ action: RouterAction) -> Bool {
-        guard !isRecoveryOperationActive, activeAction == nil else { return false }
+        guard !isRecoveryOperationActive,
+              activeAction == nil,
+              !isReconfiguringAfterSettingsChange else { return false }
         pendingConfirmation = nil
+        shouldRefreshAfterDeferredReconnect = false
         actionFeedback = nil
         activeAction = action
         return true
     }
 
     public func requestDisconnectPPP(source: ConfirmationSource = .mainWindow) {
-        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return }
+        guard !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         pendingConfirmation = PendingConfirmation(action: .disconnectPPP, source: source)
     }
 
     public func requestStartCellRecovery(source: ConfirmationSource = .mainWindow) {
-        guard canStartRecovery, !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return }
+        guard canStartRecovery,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         pendingConfirmation = PendingConfirmation(action: .startCellRecovery, source: source)
     }
 
     public func cancelPendingConfirmation() {
         pendingConfirmation = nil
+        triggerDeferredRefreshIfPossible()
+    }
+
+    private func triggerDeferredRefreshIfPossible() {
+        guard shouldRefreshAfterDeferredReconnect,
+              !isReconfiguringAfterSettingsChange,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil else { return }
+        shouldRefreshAfterDeferredReconnect = false
+        Task { [weak self] in
+            guard let self else { return }
+            await self.performTrackedRefresh()
+        }
     }
 
     public func confirmPendingConfirmation() async {
-        guard let pending = pendingConfirmation else { return }
+        guard !isReconfiguringAfterSettingsChange, let pending = pendingConfirmation else { return }
         await performConfirmedAction(pending)
     }
 
     public func performConfirmedAction(_ pending: PendingConfirmation) async {
+        guard !isReconfiguringAfterSettingsChange else { return }
         if pendingConfirmation == pending {
             pendingConfirmation = nil
         }
@@ -482,6 +559,7 @@ public final class RouterStore {
             self.dlHistory.removeAll()
             self.ulHistory.removeAll()
             self.lastUpdate = nil
+            self.lastRefreshFailed = false
             actionFeedback = .success("Çıkış yapıldı.")
         } catch {
             actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
@@ -535,11 +613,12 @@ public final class RouterStore {
     // MARK: - Cell Recovery Workflow
 
     public func startCellRecovery() async {
-        guard canStartRecovery else { return }
+        guard canStartRecovery, !isReconfiguringAfterSettingsChange else { return }
         if let activeAction, activeAction != .login {
             return
         }
         pendingConfirmation = nil
+        shouldRefreshAfterDeferredReconnect = false
         actionFeedback = nil
         abortRecoveryRequested = false
         recoveryCleanupError = nil
@@ -602,7 +681,10 @@ public final class RouterStore {
     }
 
     public func retryRecoveryCleanup() async {
-        guard recoveryStep == .cleanupFailed, !isRecoveryCleanupRetrying, activeAction == nil else { return }
+        guard recoveryStep == .cleanupFailed,
+              !isRecoveryCleanupRetrying,
+              activeAction == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         isRecoveryCleanupRetrying = true
         recoveryMessage = "Bağlantı geri yükleniyor..."
 
@@ -692,10 +774,14 @@ public final class RouterStore {
         mainWindowOnStartup: String,
         themeMode: String
     ) -> Bool {
-        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return false }
+        guard !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil,
+              !isReconfiguringAfterSettingsChange else { return false }
         let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitizedInterval = AppConfig.sanitizedRefreshIntervalMinutes(intervalMinutes)
         let hostChanged = (config.router_ip != trimmedIp)
+        let passwordChanged = (config.router_password != password)
         let intervalChanged = (config.auto_refresh_interval != sanitizedInterval)
 
         var updated = config
@@ -717,16 +803,61 @@ public final class RouterStore {
         configErrorMessage = nil
         Self.applyThemeMode(themeMode)
 
-        Task {
-            if hostChanged {
-                await client.updateHost(trimmedIp)
-                await client.resetSession()
+        let needsReconnect = hostChanged || passwordChanged
+        if needsReconnect {
+            prepareForReconnect()
+            Task { [weak self] in
+                guard let self else { return }
+                await self.reconnectAfterSettingsChange(hostChanged: hostChanged, newHost: trimmedIp)
+                if intervalChanged && self.autoRefresh {
+                    self.restartPollingTimer()
+                }
             }
-            if intervalChanged && autoRefresh {
-                startPolling()
-            }
+        } else if intervalChanged && autoRefresh {
+            // Apply a new polling interval without clearing data or forcing an immediate refresh.
+            restartPollingTimer()
         }
         return true
+    }
+
+    private func prepareForReconnect() {
+        refreshGeneration &+= 1
+        isReconfiguringAfterSettingsChange = true
+        shouldRefreshAfterDeferredReconnect = false
+        routerData = nil
+        rsrpHistory.removeAll()
+        sinrHistory.removeAll()
+        dlHistory.removeAll()
+        ulHistory.removeAll()
+        lastUpdate = nil
+        lastRefreshFailed = false
+        errorMessage = nil
+        actionFeedback = nil
+        status = .connecting
+    }
+
+    private func reconnectAfterSettingsChange(hostChanged: Bool, newHost: String) async {
+        defer {
+            isReconfiguringAfterSettingsChange = false
+        }
+        // Finish any old-host/old-password request first so its cookies/session writes
+        // happen before the session reset for the new configuration.
+        let oldRefresh = inFlightRefreshTask
+        oldRefresh?.cancel()
+        await oldRefresh?.value
+
+        if hostChanged {
+            await client.updateHost(newHost)
+        }
+        await client.resetSession()
+
+        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else {
+            status = .offline
+            shouldRefreshAfterDeferredReconnect = true
+            return
+        }
+        shouldRefreshAfterDeferredReconnect = false
+        await performTrackedRefresh()
     }
 
     public func clearConfigError() {

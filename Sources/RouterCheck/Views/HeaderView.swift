@@ -14,8 +14,39 @@ public struct HeaderView: View {
         return formatter.string(from: date)
     }
 
+    private var freshnessText: String? {
+        if store.isReconnectingAfterSettingsChange {
+            return "Yeni router bağlanıyor..."
+        }
+        guard !formattedTime.isEmpty else { return nil }
+        switch store.dataFreshness {
+        case .live:
+            return "Güncel · \(formattedTime)"
+        case .paused:
+            return "Duraklatıldı · \(formattedTime)"
+        case .stale:
+            return "Veri eski · \(formattedTime)"
+        case .unavailable:
+            return nil
+        }
+    }
+
+    private var freshnessColor: Color {
+        if store.isReconnectingAfterSettingsChange {
+            return .orange
+        }
+        switch store.dataFreshness {
+        case .live, .unavailable:
+            return .secondary
+        case .paused:
+            return .orange
+        case .stale:
+            return .red
+        }
+    }
+
     private var isSettingsBlocked: Bool {
-        store.isActionInFlight || store.pendingConfirmation != nil
+        store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange
     }
 
     public var body: some View {
@@ -87,15 +118,16 @@ public struct HeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
-            .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil)
+            .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
             .help("Hücre ve bant kaydını sıfırlamak için 3G -> 4G geçişini başlatır")
 
             // Auto-refresh & Manual refresh controls
             HStack(spacing: 6) {
-                if !formattedTime.isEmpty {
-                    Text(formattedTime)
+                if let freshnessText {
+                    Text(freshnessText)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(freshnessColor)
+                        .lineLimit(1)
                 }
 
                 Button {
@@ -110,7 +142,7 @@ public struct HeaderView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(store.autoRefresh ? .orange : .green)
-                .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
+                .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                 .help(store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat")
 
                 Button {
@@ -125,7 +157,7 @@ public struct HeaderView: View {
                         )
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                 .help("Şimdi Yenile")
             }
             .padding(4)
@@ -152,7 +184,7 @@ public struct HeaderView: View {
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.bordered)
-                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
+                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                     .help("Çıkış Yap")
                 } else {
                     Button {
@@ -163,7 +195,7 @@ public struct HeaderView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
-                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
+                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                     .help("Giriş Yap")
                 }
             }
