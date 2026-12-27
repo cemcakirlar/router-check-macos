@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - fix(recovery): restore router state after Cell Recovery failure, cancel, or quit (#5)
 - fix(net): percent-encode login and ZTE form fields so all valid passwords work (#10)
 - fix(security): store router password in Keychain, restrict config permissions, and surface config persistence errors (#6)
+- fix(ui): surface PPP and action feedback, confirm destructive actions, and disable busy controls (#7)
 
 ### 🔧 Maintenance & Tooling
 - docs(agents): add repository AGENTS.md guide (PR #1)

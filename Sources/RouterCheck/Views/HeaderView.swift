@@ -70,7 +70,7 @@ public struct HeaderView: View {
 
             // Cell Recovery Button (Prominently next to status)
             Button {
-                Task { await store.startCellRecovery() }
+                store.requestStartCellRecovery(source: .mainWindow)
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: store.isRecovering ? "arrow.triangle.2.circlepath" : "bolt.badge.automatic.fill")
@@ -83,7 +83,7 @@ public struct HeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
-            .disabled(!store.canStartRecovery)
+            .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil)
             .help("Hücre ve bant kaydını sıfırlamak için 3G -> 4G geçişini başlatır")
 
             // Auto-refresh & Manual refresh controls
@@ -106,7 +106,7 @@ public struct HeaderView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(store.autoRefresh ? .orange : .green)
-                .disabled(store.isRecoveryOperationActive)
+                .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
                 .help(store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat")
 
                 Button {
@@ -121,7 +121,7 @@ public struct HeaderView: View {
                         )
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight)
                 .help("Şimdi Yenile")
             }
             .padding(4)
@@ -147,7 +147,7 @@ public struct HeaderView: View {
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.bordered)
-                    .disabled(store.isRecoveryOperationActive)
+                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
                     .help("Çıkış Yap")
                 } else {
                     Button {
@@ -158,7 +158,7 @@ public struct HeaderView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
-                    .disabled(store.isRecoveryOperationActive)
+                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
                     .help("Giriş Yap")
                 }
             }

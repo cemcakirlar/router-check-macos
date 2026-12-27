@@ -38,6 +38,31 @@ public struct DashboardView: View {
                 .background(Color.orange.opacity(0.12))
             }
 
+            if let feedback = store.actionFeedback {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundColor(
+                            feedback.isError
+                                ? Color(red: 0.96, green: 0.26, blue: 0.35)
+                                : Color(red: 0.18, green: 0.84, blue: 0.45)
+                        )
+                    Text(feedback.message)
+                        .font(.caption)
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button("Kapat") {
+                        store.clearActionFeedback()
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background((feedback.isError ? Color.red : Color.green).opacity(0.12))
+            }
+
             if let error = store.errorMessage, store.status != .connected {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -93,6 +118,27 @@ public struct DashboardView: View {
         .animation(.easeInOut(duration: 0.25), value: store.recoveryStep)
         .sheet(isPresented: $store.isSettingsPresented) {
             SettingsSheetView(store: store)
+        }
+        .alert(
+            store.pendingConfirmation?.action.title ?? "",
+            isPresented: Binding(
+                get: { store.pendingConfirmation?.source == .mainWindow },
+                set: { isPresented in
+                    if !isPresented {
+                        store.cancelPendingConfirmation()
+                    }
+                }
+            )
+        ) {
+            Button(store.pendingConfirmation?.action.confirmButtonTitle ?? "Onayla", role: .destructive) {
+                guard let pending = store.pendingConfirmation else { return }
+                Task { await store.performConfirmedAction(pending) }
+            }
+            Button("Vazgeç", role: .cancel) {
+                store.cancelPendingConfirmation()
+            }
+        } message: {
+            Text(store.pendingConfirmation?.action.message ?? "")
         }
     }
 }
