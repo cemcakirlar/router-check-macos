@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 🐛 Bug Fixes
+- fix(config): preserve polling intervals above 60 minutes and enforce 1...1440 minutes (#4)
+
 ### 🔧 Maintenance & Tooling
 - docs(agents): add repository AGENTS.md guide (PR #1)
 - docs: translate README to English and require English-only docs (PR #2)
