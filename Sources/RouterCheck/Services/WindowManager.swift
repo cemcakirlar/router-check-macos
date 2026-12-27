@@ -1,13 +1,28 @@
 import SwiftUI
 import AppKit
 
+enum InitialWindowFrame {
+    static let width: CGFloat = 880
+    static let height: CGFloat = 585
+    static let maximumHeight: CGFloat = 620
+
+    static func normalized(_ frame: NSRect) -> NSRect {
+        guard frame.height > maximumHeight else { return frame }
+        var adjusted = frame
+        adjusted.origin.y += frame.height - height
+        adjusted.size = NSSize(width: width, height: height)
+        return adjusted
+    }
+}
+
 @MainActor
-public final class WindowManager: NSObject, NSWindowDelegate, @unchecked Sendable {
+public final class WindowManager: NSObject, NSWindowDelegate {
     public static let shared = WindowManager()
 
     public weak var mainWindow: NSWindow?
     public weak var store: RouterStore?
     public var isTerminating: Bool = false
+    private var hasAppliedInitialFrame: Bool = false
     private var hasAppliedStartupVisibility: Bool = false
 
     private override init() {
@@ -15,17 +30,19 @@ public final class WindowManager: NSObject, NSWindowDelegate, @unchecked Sendabl
     }
 
     public func register(window: NSWindow, store: RouterStore) {
-        self.mainWindow = window
         self.store = store
+        guard mainWindow !== window else { return }
+
+        mainWindow = window
         window.delegate = self
         window.isReleasedWhenClosed = false
-        if window.frame.height > 620 {
-            var frame = window.frame
-            let targetHeight: CGFloat = 585
-            frame.origin.y += (frame.size.height - targetHeight)
-            frame.size.height = targetHeight
-            frame.size.width = 880
-            window.setFrame(frame, display: true, animate: false)
+
+        if !hasAppliedInitialFrame {
+            hasAppliedInitialFrame = true
+            let normalizedFrame = InitialWindowFrame.normalized(window.frame)
+            if normalizedFrame != window.frame {
+                window.setFrame(normalizedFrame, display: true, animate: false)
+            }
         }
 
         if !hasAppliedStartupVisibility {
@@ -117,16 +134,11 @@ public struct WindowAccessor: NSViewRepresentable {
     public func makeNSView(context: Context) -> NSView {
         let view = WindowObserverView()
         view.callback = callback
-        if let window = view.window {
-            callback(window)
-        }
         return view
     }
 
     public func updateNSView(_ nsView: NSView, context: Context) {
-        if let window = nsView.window {
-            callback(window)
-        }
+        // Registration is one-shot; window attachment is handled by WindowObserverView.
     }
 }
 
