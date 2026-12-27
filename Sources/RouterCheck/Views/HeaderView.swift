@@ -14,6 +14,10 @@ public struct HeaderView: View {
         return formatter.string(from: date)
     }
 
+    private var isSettingsBlocked: Bool {
+        store.isActionInFlight || store.pendingConfirmation != nil
+    }
+
     public var body: some View {
         HStack(alignment: .center, spacing: 12) {
             // App Branding
@@ -137,7 +141,8 @@ public struct HeaderView: View {
                         .font(.system(size: 13))
                 }
                 .buttonStyle(.bordered)
-                .help("Ayarlar")
+                .disabled(isSettingsBlocked)
+                .help(isSettingsBlocked ? "İşlem sürerken ayarlar açılamaz." : "Ayarlar")
 
                 if store.status == .connected {
                     Button {

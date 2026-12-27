@@ -5,7 +5,8 @@ import XCTest
 final class RouterStoreActionTests: XCTestCase {
     private func makeStore(
         client: MockRouterClient,
-        clock: TestRecoveryClock = TestRecoveryClock()
+        clock: TestRecoveryClock = TestRecoveryClock(),
+        persistConfig: @escaping (AppConfig) throws -> Void = { _ in }
     ) -> RouterStore {
         let store = RouterStore(
             config: AppConfig(
@@ -15,7 +16,7 @@ final class RouterStoreActionTests: XCTestCase {
             ),
             client: client,
             recoveryClock: clock.clock,
-            persistConfig: { _ in }
+            persistConfig: persistConfig
         )
         store.status = .connected
         return store
@@ -224,6 +225,119 @@ final class RouterStoreActionTests: XCTestCase {
         XCTAssertNil(store.pendingConfirmation)
         let eventsAfterRequests = await client.recordedEvents()
         XCTAssertEqual(eventsAfterRequests, [])
+    }
+
+    // MARK: - Settings save guard while action is running
+
+    func testSettingsSaveDuringInFlightActionIsBlockedAndWorksAfterAction() async {
+        let client = MockRouterClient()
+        let gate = AsyncGate()
+        let started = AsyncSignal()
+        await client.setGate(gate, for: "connect")
+        await client.setSignal(started, for: "connect")
+        let saveCount = LockedCounter()
+        let store = makeStore(client: client, persistConfig: { _ in saveCount.increment() })
+        let originalConfig = store.config
+
+        let action = Task { await store.connectPPP() }
+        await started.wait()
+        XCTAssertTrue(store.isActionInFlight)
+        XCTAssertEqual(store.activeAction, .pppConnect)
+
+        let savedDuringAction = store.updateConfig(
+            ip: "10.0.0.99",
+            password: "sample-new-secret",
+            intervalMinutes: 5,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertFalse(savedDuringAction)
+        XCTAssertEqual(store.config, originalConfig)
+        XCTAssertEqual(saveCount.value, 0)
+        let eventsDuringAction = await client.recordedEvents()
+        XCTAssertFalse(eventsDuringAction.contains("updateHost"))
+        XCTAssertFalse(eventsDuringAction.contains("resetSession"))
+        XCTAssertTrue(store.isActionInFlight)
+        XCTAssertEqual(store.activeAction, .pppConnect)
+
+        await gate.open()
+        await action.value
+
+        XCTAssertNil(store.activeAction)
+        XCTAssertEqual(store.actionFeedback, .success("PPP bağlantısı kuruldu."))
+        XCTAssertEqual(store.config, originalConfig)
+
+        let savedAfterAction = store.updateConfig(
+            ip: "10.0.0.99",
+            password: "sample-new-secret",
+            intervalMinutes: 5,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertTrue(savedAfterAction)
+        XCTAssertEqual(store.config.router_ip, "10.0.0.99")
+        XCTAssertEqual(store.config.router_password, "sample-new-secret")
+        XCTAssertEqual(store.config.auto_refresh_interval, 5)
+        XCTAssertEqual(store.config.main_window_on_startup, "hidden")
+        XCTAssertEqual(store.config.theme_mode, "dark")
+        XCTAssertEqual(saveCount.value, 1)
+        let eventsAfterAction = await client.recordedEvents()
+        XCTAssertTrue(eventsAfterAction.contains("updateHost"))
+        XCTAssertTrue(eventsAfterAction.contains("resetSession"))
+    }
+
+    func testSettingsSaveDuringPendingConfirmationIsBlocked() async {
+        let client = MockRouterClient()
+        let saveCount = LockedCounter()
+        let store = makeStore(client: client, persistConfig: { _ in saveCount.increment() })
+        let originalConfig = store.config
+
+        store.requestDisconnectPPP(source: .mainWindow)
+        XCTAssertNotNil(store.pendingConfirmation)
+
+        let savedWhilePending = store.updateConfig(
+            ip: "10.0.0.99",
+            password: "sample-new-secret",
+            intervalMinutes: 5,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertFalse(savedWhilePending)
+        XCTAssertEqual(store.config, originalConfig)
+        XCTAssertEqual(saveCount.value, 0)
+        let eventsWhilePending = await client.recordedEvents()
+        XCTAssertEqual(eventsWhilePending, [])
+
+        store.cancelPendingConfirmation()
+        let savedAfterCancel = store.updateConfig(
+            ip: "10.0.0.99",
+            password: "sample-new-secret",
+            intervalMinutes: 5,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        XCTAssertTrue(savedAfterCancel)
+        XCTAssertEqual(store.config.router_ip, "10.0.0.99")
+        XCTAssertEqual(saveCount.value, 1)
     }
 
     func testConfirmationRequestsAreBlockedDuringActiveRecovery() async {

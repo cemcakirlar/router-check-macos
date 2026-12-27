@@ -692,7 +692,7 @@ public final class RouterStore {
         mainWindowOnStartup: String,
         themeMode: String
     ) -> Bool {
-        guard !isRecoveryOperationActive else { return false }
+        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return false }
         let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitizedInterval = AppConfig.sanitizedRefreshIntervalMinutes(intervalMinutes)
         let hostChanged = (config.router_ip != trimmedIp)
