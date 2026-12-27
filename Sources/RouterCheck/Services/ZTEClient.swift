@@ -122,12 +122,7 @@ public actor ZTEClient {
 
         if let formData = formData, method == "POST" {
             request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
-            let bodyString = formData.map { key, value in
-                let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-                let encodedValue = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
-                return "\(encodedKey)=\(encodedValue)"
-            }.joined(separator: "&")
-            request.httpBody = Data(bodyString.utf8)
+            request.httpBody = Data(FormURLEncoder.body(from: formData).utf8)
         }
 
         let data: Data
@@ -170,17 +165,20 @@ public actor ZTEClient {
         return false
     }
 
-    public func login(password: String) async throws {
-        resetSession()
-
+    static func loginFormData(password: String) -> [String: String] {
         let base64Password = Data(password.utf8).base64EncodedString()
-        let payload: [String: String] = [
+        return [
             "isTest": "false",
             "goformId": "LOGIN_MULTI_USER",
             "user": "admin",
             "password": base64Password
         ]
+    }
 
+    public func login(password: String) async throws {
+        resetSession()
+
+        let payload = Self.loginFormData(password: password)
         let (data, body) = try await makeRequest(path: "/goform_set_cmd_process", method: "POST", formData: payload)
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
