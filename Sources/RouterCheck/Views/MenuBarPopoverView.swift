@@ -27,6 +27,9 @@ public struct MenuBarPopoverView: View {
     }
 
     private var freshnessText: String {
+        if store.isReconnectingAfterSettingsChange {
+            return "Yeni router bağlanıyor..."
+        }
         switch store.dataFreshness {
         case .live:
             return "Güncel · \(formattedTime)"
@@ -40,6 +43,9 @@ public struct MenuBarPopoverView: View {
     }
 
     private var freshnessColor: Color {
+        if store.isReconnectingAfterSettingsChange {
+            return .orange
+        }
         switch store.dataFreshness {
         case .live:
             return .secondary
@@ -53,6 +59,9 @@ public struct MenuBarPopoverView: View {
     }
 
     private var freshnessDotColor: Color {
+        if store.isReconnectingAfterSettingsChange {
+            return .orange
+        }
         switch store.dataFreshness {
         case .live:
             return .green
@@ -118,7 +127,7 @@ public struct MenuBarPopoverView: View {
                 .padding(6)
                 .background(Color.primary.opacity(0.06))
                 .clipShape(Circle())
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                 .help("Anlık veriyi yenile")
             }
 
@@ -323,7 +332,7 @@ public struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.link)
                 .font(.caption)
-                .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil)
+                .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
 
                 Spacer()
 

@@ -320,16 +320,13 @@ final class RouterStoreFreshnessTests: XCTestCase {
         XCTAssertEqual(store.status, .connecting)
         XCTAssertTrue(store.isReconnectingAfterSettingsChange)
 
-        var resetReached = false
-        for _ in 0..<200 {
-            let events = await client.recordedEvents()
-            if events.contains("resetSession") {
-                resetReached = true
-                break
-            }
+        for _ in 0..<50 {
             await Task.yield()
         }
-        XCTAssertTrue(resetReached)
+        let eventsWhileOldRefreshBlocked = await client.recordedEvents()
+        XCTAssertFalse(eventsWhileOldRefreshBlocked.contains("updateHost"))
+        XCTAssertFalse(eventsWhileOldRefreshBlocked.contains("resetSession"))
+        XCTAssertEqual(eventsWhileOldRefreshBlocked.filter { $0 == "fetch:default" }.count, 2)
         XCTAssertNil(store.routerData)
         XCTAssertEqual(store.status, .connecting)
 
@@ -343,20 +340,92 @@ final class RouterStoreFreshnessTests: XCTestCase {
         XCTAssertEqual(store.routerData?.network_provider, "NewProvider")
         XCTAssertEqual(store.rsrpHistory, [-99])
         let events = await client.recordedEvents()
-        XCTAssertEqual(events.filter { $0 == "fetch:default" }.count, 3)
+        let fetchIndexes = events.indices.filter { events[$0] == "fetch:default" }
+        XCTAssertEqual(fetchIndexes.count, 3)
         let resetIndex = events.firstIndex(of: "resetSession")
         let updateHostIndex = events.firstIndex(of: "updateHost")
         let lastFetchIndex = events.lastIndex(of: "fetch:default")
         XCTAssertNotNil(resetIndex)
         XCTAssertNotNil(updateHostIndex)
         XCTAssertNotNil(lastFetchIndex)
-        if let resetIndex, let updateHostIndex, let lastFetchIndex {
+        if let resetIndex, let updateHostIndex, let lastFetchIndex, fetchIndexes.count == 3 {
+            XCTAssertLessThan(fetchIndexes[1], updateHostIndex)
             XCTAssertLessThan(updateHostIndex, resetIndex)
             XCTAssertLessThan(resetIndex, lastFetchIndex)
         }
     }
 
-    func testImmediateRefreshIsSkippedWhenPendingConfirmationAppearsDuringReconnect() async {
+    func testOldRefreshLoginFinishesBeforeSessionResetOnPasswordChange() async {
+        let client = MockRouterClient()
+        await client.setTelemetry(telemetry(provider: "OldProvider", rsrp: "-80"))
+        await client.setFetchZTEError(.notLoggedIn)
+        let loginGate = AsyncGate()
+        let loginStarted = AsyncSignal()
+        await client.setGate(loginGate, for: "login")
+        await client.setSignal(loginStarted, for: "login")
+        let initialConfig = AppConfig(
+            router_password: "sample-old-secret",
+            auto_refresh_on_startup: false,
+            main_window_on_startup: "visible",
+            theme_mode: "system"
+        )
+        let store = makeStore(client: client, config: initialConfig)
+
+        let oldRefreshTask = Task { await store.refresh() }
+        await loginStarted.wait()
+
+        let saved = store.updateConfig(
+            ip: "192.168.0.1",
+            password: "sample-new-secret",
+            intervalMinutes: 1,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "visible",
+            themeMode: "system"
+        )
+        XCTAssertTrue(saved)
+        XCTAssertTrue(store.isReconnectingAfterSettingsChange)
+
+        for _ in 0..<100 {
+            await Task.yield()
+        }
+        let eventsWhileLoginBlocked = await client.recordedEvents()
+        XCTAssertFalse(eventsWhileLoginBlocked.contains("resetSession"))
+        XCTAssertFalse(eventsWhileLoginBlocked.contains("updateHost"))
+        XCTAssertEqual(eventsWhileLoginBlocked.filter { $0 == "fetch:default" }.count, 1)
+        XCTAssertNil(store.routerData)
+        XCTAssertEqual(store.status, .connecting)
+
+        await client.setFetchZTEError(nil)
+        await client.setTelemetry(telemetry(provider: "NewProvider", rsrp: "-97"))
+        await loginGate.open()
+        await oldRefreshTask.value
+
+        await waitFor("password reconnect refresh after old login finishes") {
+            !store.isReconnectingAfterSettingsChange && store.status == .connected && store.routerData != nil
+        }
+
+        XCTAssertEqual(store.routerData?.network_provider, "NewProvider")
+        XCTAssertEqual(store.rsrpHistory, [-97])
+        let events = await client.recordedEvents()
+        let firstFetchIndex = events.firstIndex(of: "fetch:default")
+        let loginIndex = events.firstIndex(of: "login")
+        let resetIndex = events.firstIndex(of: "resetSession")
+        let lastFetchIndex = events.lastIndex(of: "fetch:default")
+        XCTAssertNotNil(firstFetchIndex)
+        XCTAssertNotNil(loginIndex)
+        XCTAssertNotNil(resetIndex)
+        XCTAssertNotNil(lastFetchIndex)
+        if let firstFetchIndex, let loginIndex, let resetIndex, let lastFetchIndex {
+            XCTAssertLessThan(firstFetchIndex, loginIndex)
+            XCTAssertLessThan(loginIndex, resetIndex)
+            XCTAssertLessThan(resetIndex, lastFetchIndex)
+        }
+        XCTAssertEqual(events.filter { $0 == "login" }.count, 1)
+        XCTAssertEqual(events.filter { $0 == "resetSession" }.count, 1)
+        XCTAssertEqual(events.filter { $0 == "fetch:default" }.count, 2)
+    }
+
+    func testActionsAndConfirmationRequestsAreBlockedDuringReconnect() async {
         let client = MockRouterClient()
         let resetGate = AsyncGate()
         let resetStarted = AsyncSignal()
@@ -376,22 +445,44 @@ final class RouterStoreFreshnessTests: XCTestCase {
         )
         XCTAssertTrue(saved)
         await resetStarted.wait()
+        XCTAssertTrue(store.isReconnectingAfterSettingsChange)
 
+        await store.login()
+        await store.logout()
+        await store.connectPPP()
+        await store.disconnectPPP()
+        await store.setBearerPreference("Only_LTE")
         store.requestDisconnectPPP(source: .mainWindow)
-        XCTAssertNotNil(store.pendingConfirmation)
+        store.requestStartCellRecovery(source: .mainWindow)
+        await store.startCellRecovery()
+        await store.retryRecoveryCleanup()
+        await store.confirmPendingConfirmation()
+        store.toggleAutoRefresh()
+
+        XCTAssertNil(store.pendingConfirmation)
+        XCTAssertNil(store.activeAction)
+        XCTAssertNil(store.actionFeedback)
+        XCTAssertEqual(store.recoveryStep, .idle)
+        XCTAssertFalse(store.autoRefresh)
+        let eventsWhileBlocked = await client.recordedEvents()
+        XCTAssertEqual(eventsWhileBlocked, ["updateHost", "resetSession"])
 
         await resetGate.open()
-        await waitFor("reconnect finishes without immediate refresh") {
-            !store.isReconnectingAfterSettingsChange
+        await waitFor("reconnect refresh after reset gate opens") {
+            !store.isReconnectingAfterSettingsChange && store.status == .connected && store.routerData != nil
         }
 
-        XCTAssertNil(store.routerData)
-        XCTAssertNil(store.lastUpdate)
-        XCTAssertEqual(store.dataFreshness, .unavailable)
-        XCTAssertEqual(store.status, .offline)
-        XCTAssertNotNil(store.pendingConfirmation)
+        XCTAssertEqual(store.routerData?.network_provider, "NewProvider")
+        XCTAssertEqual(store.rsrpHistory, [-90])
+        XCTAssertEqual(store.dataFreshness, .paused)
+        XCTAssertNil(store.pendingConfirmation)
         let events = await client.recordedEvents()
-        XCTAssertEqual(events.filter { $0 == "fetch:default" }.count, 0)
         XCTAssertEqual(events.filter { $0 == "resetSession" }.count, 1)
+        XCTAssertEqual(events.filter { $0 == "fetch:default" }.count, 1)
+        XCTAssertFalse(events.contains("login"))
+        XCTAssertFalse(events.contains("logout"))
+        XCTAssertFalse(events.contains("connect"))
+        XCTAssertFalse(events.contains("disconnect"))
+        XCTAssertFalse(events.contains("bearer:Only_LTE"))
     }
 }

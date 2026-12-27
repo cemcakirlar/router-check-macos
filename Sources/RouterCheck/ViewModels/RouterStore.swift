@@ -184,6 +184,7 @@ public final class RouterStore {
     private var inFlightLoginTask: Task<Void, Never>?
     private var refreshGeneration: UInt64 = 0
     private var isReconfiguringAfterSettingsChange = false
+    private var shouldRefreshAfterDeferredReconnect = false
 
     public var colorScheme: ColorScheme? {
         switch config.theme_mode {
@@ -308,6 +309,7 @@ public final class RouterStore {
     }
 
     public func toggleAutoRefresh() {
+        guard !isReconfiguringAfterSettingsChange else { return }
         if autoRefresh {
             stopPolling()
         } else {
@@ -421,33 +423,58 @@ public final class RouterStore {
     // MARK: - Action State and Confirmation
 
     private func beginAction(_ action: RouterAction) -> Bool {
-        guard !isRecoveryOperationActive, activeAction == nil else { return false }
+        guard !isRecoveryOperationActive,
+              activeAction == nil,
+              !isReconfiguringAfterSettingsChange else { return false }
         pendingConfirmation = nil
+        shouldRefreshAfterDeferredReconnect = false
         actionFeedback = nil
         activeAction = action
         return true
     }
 
     public func requestDisconnectPPP(source: ConfirmationSource = .mainWindow) {
-        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return }
+        guard !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         pendingConfirmation = PendingConfirmation(action: .disconnectPPP, source: source)
     }
 
     public func requestStartCellRecovery(source: ConfirmationSource = .mainWindow) {
-        guard canStartRecovery, !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return }
+        guard canStartRecovery,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         pendingConfirmation = PendingConfirmation(action: .startCellRecovery, source: source)
     }
 
     public func cancelPendingConfirmation() {
         pendingConfirmation = nil
+        triggerDeferredRefreshIfPossible()
+    }
+
+    private func triggerDeferredRefreshIfPossible() {
+        guard shouldRefreshAfterDeferredReconnect,
+              !isReconfiguringAfterSettingsChange,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil else { return }
+        shouldRefreshAfterDeferredReconnect = false
+        Task { [weak self] in
+            guard let self else { return }
+            await self.performTrackedRefresh()
+        }
     }
 
     public func confirmPendingConfirmation() async {
-        guard let pending = pendingConfirmation else { return }
+        guard !isReconfiguringAfterSettingsChange, let pending = pendingConfirmation else { return }
         await performConfirmedAction(pending)
     }
 
     public func performConfirmedAction(_ pending: PendingConfirmation) async {
+        guard !isReconfiguringAfterSettingsChange else { return }
         if pendingConfirmation == pending {
             pendingConfirmation = nil
         }
@@ -586,11 +613,12 @@ public final class RouterStore {
     // MARK: - Cell Recovery Workflow
 
     public func startCellRecovery() async {
-        guard canStartRecovery else { return }
+        guard canStartRecovery, !isReconfiguringAfterSettingsChange else { return }
         if let activeAction, activeAction != .login {
             return
         }
         pendingConfirmation = nil
+        shouldRefreshAfterDeferredReconnect = false
         actionFeedback = nil
         abortRecoveryRequested = false
         recoveryCleanupError = nil
@@ -653,7 +681,10 @@ public final class RouterStore {
     }
 
     public func retryRecoveryCleanup() async {
-        guard recoveryStep == .cleanupFailed, !isRecoveryCleanupRetrying, activeAction == nil else { return }
+        guard recoveryStep == .cleanupFailed,
+              !isRecoveryCleanupRetrying,
+              activeAction == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         isRecoveryCleanupRetrying = true
         recoveryMessage = "Bağlantı geri yükleniyor..."
 
@@ -792,6 +823,7 @@ public final class RouterStore {
     private func prepareForReconnect() {
         refreshGeneration &+= 1
         isReconfiguringAfterSettingsChange = true
+        shouldRefreshAfterDeferredReconnect = false
         routerData = nil
         rsrpHistory.removeAll()
         sinrHistory.removeAll()
@@ -808,19 +840,23 @@ public final class RouterStore {
         defer {
             isReconfiguringAfterSettingsChange = false
         }
+        // Finish any old-host/old-password request first so its cookies/session writes
+        // happen before the session reset for the new configuration.
+        let oldRefresh = inFlightRefreshTask
+        oldRefresh?.cancel()
+        await oldRefresh?.value
+
         if hostChanged {
             await client.updateHost(newHost)
         }
         await client.resetSession()
 
-        let oldRefresh = inFlightRefreshTask
-        oldRefresh?.cancel()
-        await oldRefresh?.value
-
         guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else {
             status = .offline
+            shouldRefreshAfterDeferredReconnect = true
             return
         }
+        shouldRefreshAfterDeferredReconnect = false
         await performTrackedRefresh()
     }
 

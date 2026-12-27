@@ -15,6 +15,9 @@ public struct HeaderView: View {
     }
 
     private var freshnessText: String? {
+        if store.isReconnectingAfterSettingsChange {
+            return "Yeni router bağlanıyor..."
+        }
         guard !formattedTime.isEmpty else { return nil }
         switch store.dataFreshness {
         case .live:
@@ -29,6 +32,9 @@ public struct HeaderView: View {
     }
 
     private var freshnessColor: Color {
+        if store.isReconnectingAfterSettingsChange {
+            return .orange
+        }
         switch store.dataFreshness {
         case .live, .unavailable:
             return .secondary
@@ -112,7 +118,7 @@ public struct HeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
-            .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil)
+            .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
             .help("Hücre ve bant kaydını sıfırlamak için 3G -> 4G geçişini başlatır")
 
             // Auto-refresh & Manual refresh controls
@@ -136,7 +142,7 @@ public struct HeaderView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(store.autoRefresh ? .orange : .green)
-                .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
+                .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                 .help(store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat")
 
                 Button {
@@ -151,7 +157,7 @@ public struct HeaderView: View {
                         )
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                 .help("Şimdi Yenile")
             }
             .padding(4)
@@ -178,7 +184,7 @@ public struct HeaderView: View {
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.bordered)
-                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
+                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                     .help("Çıkış Yap")
                 } else {
                     Button {
@@ -189,7 +195,7 @@ public struct HeaderView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
-                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight)
+                    .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                     .help("Giriş Yap")
                 }
             }
