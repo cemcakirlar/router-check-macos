@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - fix(ui): surface PPP and action feedback, confirm destructive actions, and disable busy controls (#7)
 - fix(state): mark stale or paused data and reconnect immediately after host or password changes (#8)
 - fix(release): harden release script against tag overwrite, failed commits, and bash 3.2 failures (#9)
+- fix(state): make polling and config lifecycle cancellation-safe and race-free (#11)
 
 ### 🔧 Maintenance & Tooling
 - docs(agents): add repository AGENTS.md guide (PR #1)

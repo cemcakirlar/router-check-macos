@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import Foundation
 
 public enum ActionFeedback: Equatable, Sendable {
     case success(String)
@@ -182,6 +183,7 @@ public final class RouterStore {
     private var pollingTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
     private var inFlightLoginTask: Task<Void, Never>?
+    private var configUpdateTask: Task<Void, Never>?
     private var refreshGeneration: UInt64 = 0
     private var isReconfiguringAfterSettingsChange = false
     private var shouldRefreshAfterDeferredReconnect = false
@@ -266,46 +268,69 @@ public final class RouterStore {
 
     public func startPolling() {
         guard !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
-        stopPolling()
+        let previousPolling = pollingTask
+        previousPolling?.cancel()
+        let previousRefresh = inFlightRefreshTask
+        previousRefresh?.cancel()
         autoRefresh = true
-        pollingTask = makePollingTask(refreshImmediately: true)
+        pollingTask = Task { [weak self] in
+            guard let self else { return }
+            // Wait for the previous polling loop and its cancelled refresh to finish before
+            // starting a new cycle, so a cancelled request cannot skip this cycle's refresh.
+            await previousPolling?.value
+            await previousRefresh?.value
+            guard !Task.isCancelled else { return }
+            await self.runPollingLoop(refreshImmediately: true)
+        }
     }
 
     private func restartPollingTimer() {
         guard autoRefresh, !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
-        pollingTask?.cancel()
-        pollingTask = makePollingTask(refreshImmediately: false)
+        let previousPolling = pollingTask
+        previousPolling?.cancel()
+        pollingTask = Task { [weak self] in
+            guard let self else { return }
+            await previousPolling?.value
+            guard !Task.isCancelled else { return }
+            await self.runPollingLoop(refreshImmediately: false)
+        }
     }
 
-    private func makePollingTask(refreshImmediately: Bool) -> Task<Void, Never> {
-        Task { [weak self] in
-            guard let self = self else { return }
-            if refreshImmediately {
-                // Immediately perform a refresh upon starting or resuming polling
-                await self.refresh()
-            }
+    private func runPollingLoop(refreshImmediately: Bool) async {
+        if refreshImmediately {
+            await refresh()
+        }
 
-            while !Task.isCancelled {
-                let interval = self.config.refreshIntervalSeconds
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                guard !Task.isCancelled else { break }
-                await self.refresh()
+        while !Task.isCancelled {
+            let interval = config.refreshIntervalSeconds
+            do {
+                try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+            } catch {
+                break
             }
+            guard !Task.isCancelled else { break }
+            await refresh()
         }
     }
 
     public func stopPolling() {
         autoRefresh = false
-        pollingTask?.cancel()
+        let task = pollingTask
         pollingTask = nil
+        let refresh = inFlightRefreshTask
+        task?.cancel()
+        refresh?.cancel()
     }
 
     private func stopPollingAndWait() async {
         autoRefresh = false
         let task = pollingTask
         pollingTask = nil
+        let refresh = inFlightRefreshTask
         task?.cancel()
+        refresh?.cancel()
         await task?.value
+        await refresh?.value
     }
 
     public func toggleAutoRefresh() {
@@ -350,13 +375,21 @@ public final class RouterStore {
         guard !isRefreshing else { return }
         isRefreshing = true
         let generation = refreshGeneration
+        let statusBeforeRefresh = status
         defer {
             isRefreshing = false
             inFlightRefreshTask = nil
         }
 
-        func isStillCurrent() -> Bool {
-            generation == refreshGeneration && !Task.isCancelled
+        func stopIfStaleOrCancelled() -> Bool {
+            if generation != refreshGeneration {
+                return true
+            }
+            if Task.isCancelled {
+                status = statusBeforeRefresh
+                return true
+            }
+            return false
         }
 
         do {
@@ -369,24 +402,24 @@ public final class RouterStore {
                 data = try await client.fetchRouterData()
             } catch ZTEError.notLoggedIn {
                 // Needs authentication
-                guard isStillCurrent() else { return }
+                if stopIfStaleOrCancelled() { return }
                 status = .loggingIn
                 try await client.login(password: config.router_password)
-                guard isStillCurrent() else { return }
+                if stopIfStaleOrCancelled() { return }
                 data = try await client.fetchRouterData()
             }
-            guard isStillCurrent() else { return }
+            if stopIfStaleOrCancelled() { return }
 
             // Verify if authentication was required (e.g. empty network_provider on MF286R)
             if data.network_provider == nil || data.network_provider?.isEmpty == true {
                 status = .loggingIn
                 try await client.login(password: config.router_password)
-                guard isStillCurrent() else { return }
+                if stopIfStaleOrCancelled() { return }
                 data = try await client.fetchRouterData()
-                guard isStillCurrent() else { return }
+                if stopIfStaleOrCancelled() { return }
             }
 
-            guard isStillCurrent() else { return }
+            if stopIfStaleOrCancelled() { return }
             self.routerData = data
             self.status = .connected
             self.lastUpdate = Date()
@@ -412,7 +445,13 @@ public final class RouterStore {
             }
 
         } catch {
-            guard isStillCurrent() else { return }
+            if generation != refreshGeneration {
+                return
+            }
+            if Self.isCancellationError(error) || Task.isCancelled {
+                status = statusBeforeRefresh
+                return
+            }
             let desc = error.localizedDescription
             self.status = .error(desc)
             self.errorMessage = desc
@@ -490,6 +529,17 @@ public final class RouterStore {
         actionFeedback = nil
     }
 
+    private static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
     private static func actionErrorMessage(for error: Error, fallback: String) -> String {
         guard let zteError = error as? ZTEError else {
             return fallback
@@ -517,27 +567,40 @@ public final class RouterStore {
             activeAction = nil
             return
         }
+        let statusBeforeLogin = status
         status = .loggingIn
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.performLogin()
+            await self.performLogin(statusBeforeLogin: statusBeforeLogin)
         }
         inFlightLoginTask = task
         await task.value
     }
 
-    private func performLogin() async {
+    private func performLogin(statusBeforeLogin: ConnectionStatus) async {
         defer {
             inFlightLoginTask = nil
             activeAction = nil
         }
         do {
             try await client.login(password: config.router_password)
+            if Task.isCancelled {
+                if status == .loggingIn { status = statusBeforeLogin }
+                return
+            }
             if !isRecoveryOperationActive {
                 await performTrackedRefresh()
+                if Task.isCancelled {
+                    if status == .loggingIn { status = statusBeforeLogin }
+                    return
+                }
                 actionFeedback = .success("Giriş yapıldı.")
             }
         } catch {
+            if Self.isCancellationError(error) || Task.isCancelled {
+                if status == .loggingIn { status = statusBeforeLogin }
+                return
+            }
             let message = Self.actionErrorMessage(for: error, fallback: "Giriş yapılamadı. Lütfen tekrar deneyin.")
             status = .error(message)
             errorMessage = message
@@ -552,6 +615,7 @@ public final class RouterStore {
         }
         do {
             try await client.logout()
+            if Task.isCancelled { return }
             self.routerData = nil
             self.status = .offline
             self.rsrpHistory.removeAll()
@@ -562,6 +626,7 @@ public final class RouterStore {
             self.lastRefreshFailed = false
             actionFeedback = .success("Çıkış yapıldı.")
         } catch {
+            if Self.isCancellationError(error) || Task.isCancelled { return }
             actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
         }
     }
@@ -575,9 +640,12 @@ public final class RouterStore {
         }
         do {
             try await client.disconnectNetwork()
+            if Task.isCancelled { return }
             await performTrackedRefresh()
+            if Task.isCancelled { return }
             actionFeedback = .success("PPP bağlantısı kesildi.")
         } catch {
+            if Self.isCancellationError(error) || Task.isCancelled { return }
             actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "PPP bağlantısı kesilemedi. Lütfen tekrar deneyin."))
         }
     }
@@ -589,9 +657,12 @@ public final class RouterStore {
         }
         do {
             try await client.connectNetwork()
+            if Task.isCancelled { return }
             await performTrackedRefresh()
+            if Task.isCancelled { return }
             actionFeedback = .success("PPP bağlantısı kuruldu.")
         } catch {
+            if Self.isCancellationError(error) || Task.isCancelled { return }
             actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "PPP bağlantısı kurulamadı. Lütfen tekrar deneyin."))
         }
     }
@@ -603,9 +674,12 @@ public final class RouterStore {
         }
         do {
             try await client.setBearerPreference(preference)
+            if Task.isCancelled { return }
             await performTrackedRefresh()
+            if Task.isCancelled { return }
             actionFeedback = .success("Taşıyıcı modu güncellendi.")
         } catch {
+            if Self.isCancellationError(error) || Task.isCancelled { return }
             actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Taşıyıcı modu değiştirilemedi. Lütfen tekrar deneyin."))
         }
     }
@@ -627,9 +701,7 @@ public final class RouterStore {
         recoveryMessage = "Router oturumu doğrulanıyor..."
 
         let wasAutoRefresh = autoRefresh
-        if autoRefresh {
-            await stopPollingAndWait()
-        }
+        await stopPollingAndWait()
         await waitForInFlightNetworkWork()
 
         if status != .connected {
@@ -689,9 +761,7 @@ public final class RouterStore {
         recoveryMessage = "Bağlantı geri yükleniyor..."
 
         let wasAutoRefresh = autoRefresh
-        if autoRefresh {
-            await stopPollingAndWait()
-        }
+        await stopPollingAndWait()
         await waitForInFlightNetworkWork()
 
         let result = await CellRecoveryWorkflow.restoreNetwork(using: client)
@@ -806,13 +876,15 @@ public final class RouterStore {
         let needsReconnect = hostChanged || passwordChanged
         if needsReconnect {
             prepareForReconnect()
-            Task { [weak self] in
+            let task = Task { [weak self] in
                 guard let self else { return }
                 await self.reconnectAfterSettingsChange(hostChanged: hostChanged, newHost: trimmedIp)
-                if intervalChanged && self.autoRefresh {
+                if self.autoRefresh {
                     self.restartPollingTimer()
                 }
+                self.configUpdateTask = nil
             }
+            configUpdateTask = task
         } else if intervalChanged && autoRefresh {
             // Apply a new polling interval without clearing data or forcing an immediate refresh.
             restartPollingTimer()
@@ -840,11 +912,15 @@ public final class RouterStore {
         defer {
             isReconfiguringAfterSettingsChange = false
         }
-        // Finish any old-host/old-password request first so its cookies/session writes
-        // happen before the session reset for the new configuration.
+        // Stop the old polling loop and finish any old-host/old-password request first so
+        // its cookies/session writes happen before the session reset for the new configuration.
+        let oldPolling = pollingTask
+        pollingTask = nil
+        oldPolling?.cancel()
         let oldRefresh = inFlightRefreshTask
         oldRefresh?.cancel()
         await oldRefresh?.value
+        await oldPolling?.value
 
         if hostChanged {
             await client.updateHost(newHost)
