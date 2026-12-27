@@ -11,7 +11,7 @@ public struct CellRecoveryBannerView: View {
         switch store.recoveryStep {
         case .completed:
             return Color(red: 0.18, green: 0.84, blue: 0.45)
-        case .failed:
+        case .failed, .cleanupFailed:
             return Color(red: 0.96, green: 0.26, blue: 0.35)
         default:
             return Color.orange
@@ -22,7 +22,7 @@ public struct CellRecoveryBannerView: View {
         switch store.recoveryStep {
         case .completed:
             return "checkmark.circle.fill"
-        case .failed:
+        case .failed, .cleanupFailed:
             return "exclamationmark.triangle.fill"
         default:
             return "bolt.badge.automatic.fill"
@@ -44,7 +44,7 @@ public struct CellRecoveryBannerView: View {
                     Text(store.recoveryMessage.isEmpty ? "İşlem devam ediyor..." : store.recoveryMessage)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(store.recoveryStep == .cleanupFailed ? 2 : 1)
                 }
 
                 Spacer()
@@ -58,6 +58,17 @@ public struct CellRecoveryBannerView: View {
                             .fontWeight(.medium)
                     }
                     .buttonStyle(.bordered)
+                } else if store.recoveryStep == .cleanupFailed {
+                    Button {
+                        Task { await store.retryRecoveryCleanup() }
+                    } label: {
+                        Text(store.isRecoveryCleanupRetrying ? "Geri Yükleniyor..." : "Bağlantıyı Geri Yükle")
+                            .font(.caption2)
+                            .fontWeight(.medium)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(store.isRecoveryCleanupRetrying)
                 } else {
                     Button {
                         store.dismissRecovery()

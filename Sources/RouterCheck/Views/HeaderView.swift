@@ -83,7 +83,7 @@ public struct HeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
-            .disabled(store.isRecovering)
+            .disabled(!store.canStartRecovery)
             .help("Hücre ve bant kaydını sıfırlamak için 3G -> 4G geçişini başlatır")
 
             // Auto-refresh & Manual refresh controls

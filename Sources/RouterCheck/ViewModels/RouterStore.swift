@@ -1,24 +1,6 @@
 import SwiftUI
 import Observation
 
-public enum RecoveryStep: String, Sendable, Equatable {
-    case idle
-    case disconnecting = "Bağlantı Kesiliyor"
-    case verifyingDisconnect = "Bağlantı Kesilmesi Doğrulanıyor"
-    case switchingTo3G = "3G Moduna Geçiliyor"
-    case verifying3G = "3G Şebekesi Bekleniyor"
-    case switchingToAuto = "Otomatik 4G Moduna Dönülüyor"
-    case verifying4G = "4G/LTE Şebekesi Bekleniyor"
-    case connecting = "Yeniden Bağlanılıyor"
-    case verifyingConnect = "İnternet Bağlantısı Doğrulanıyor"
-    case completed = "Hücre Kurtarma Tamamlandı"
-    case failed = "Hücre Kurtarma Başarısız"
-
-    public var isTerminal: Bool {
-        self == .idle || self == .completed || self == .failed
-    }
-}
-
 public enum ConnectionStatus: Equatable, Sendable {
     case offline
     case connecting
@@ -70,13 +52,24 @@ public final class RouterStore {
     public var recoveryStep: RecoveryStep = .idle
     public var recoveryMessage: String = ""
     public var recoveryProgress: Double = 0.0
+    public var recoveryCleanupError: String?
+    public var isRecoveryCleanupRetrying: Bool = false
     private var abortRecoveryRequested: Bool = false
 
     public var isRecovering: Bool {
         !recoveryStep.isTerminal
     }
 
+    public var canStartRecovery: Bool {
+        !isRecovering && recoveryStep != .cleanupFailed
+    }
+
+    public var isRecoveryOperationActive: Bool {
+        isRecovering || isRecoveryCleanupRetrying
+    }
+
     private let client: ZTEClient
+    private let recoveryClock: RecoveryClock
     private var pollingTask: Task<Void, Never>?
 
     public var colorScheme: ColorScheme? {
@@ -116,12 +109,13 @@ public final class RouterStore {
         WindowManager.shared.toggleMainWindow()
     }
 
-    public init() {
+    public init(recoveryClock: RecoveryClock = .live) {
         let loadedConfig = AppConfig.load()
         self.config = loadedConfig
         self.autoRefresh = loadedConfig.auto_refresh_on_startup
         self.isWindowVisible = (loadedConfig.main_window_on_startup != "hidden")
         self.client = ZTEClient(host: loadedConfig.router_ip)
+        self.recoveryClock = recoveryClock
 
         WindowManager.shared.store = self
 
@@ -135,18 +129,19 @@ public final class RouterStore {
     // MARK: - Polling Management
 
     public func startPolling() {
+        guard !isRecovering else { return }
         stopPolling()
         autoRefresh = true
         pollingTask = Task { [weak self] in
             guard let self = self else { return }
             // Immediately perform a refresh upon starting or resuming polling
-            await self.refresh()
+            await self.performRefresh()
 
             while !Task.isCancelled {
                 let interval = self.config.refreshIntervalSeconds
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard !Task.isCancelled else { break }
-                await self.refresh()
+                await self.performRefresh()
             }
         }
     }
@@ -155,6 +150,14 @@ public final class RouterStore {
         autoRefresh = false
         pollingTask?.cancel()
         pollingTask = nil
+    }
+
+    private func stopPollingAndWait() async {
+        autoRefresh = false
+        let task = pollingTask
+        pollingTask = nil
+        task?.cancel()
+        await task?.value
     }
 
     public func toggleAutoRefresh() {
@@ -168,6 +171,11 @@ public final class RouterStore {
     // MARK: - Refresh & Telemetry Fetching
 
     public func refresh() async {
+        guard !isRecovering else { return }
+        await performRefresh()
+    }
+
+    private func performRefresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
 
@@ -285,160 +293,44 @@ public final class RouterStore {
     // MARK: - Cell Recovery Workflow
 
     public func startCellRecovery() async {
-        guard !isRecovering else { return }
+        guard canStartRecovery else { return }
         abortRecoveryRequested = false
+        recoveryCleanupError = nil
+        recoveryStep = .disconnecting
+        recoveryProgress = 0.05
+        recoveryMessage = "Router oturumu doğrulanıyor..."
+
         let wasAutoRefresh = autoRefresh
         if autoRefresh {
-            stopPolling()
+            await stopPollingAndWait()
         }
 
-        var bearerChanged = false
-
-        do {
+        if status != .connected {
+            await performRefresh()
             if status != .connected {
-                recoveryStep = .disconnecting
-                recoveryProgress = 0.05
-                recoveryMessage = "Router oturumu doğrulanıyor..."
-                await refresh()
-                if status != .connected {
-                    throw ZTEError.notLoggedIn
-                }
-            }
-
-            // Adım 1: Bağlantı Kesiliyor
-            recoveryStep = .disconnecting
-            recoveryProgress = 0.1
-            recoveryMessage = "İnternet bağlantısı kesiliyor..."
-            try await client.disconnectNetwork()
-            if abortRecoveryRequested { throw CancellationError() }
-
-            // Adım 2: Bağlantı Kesilmesi Doğrulanıyor
-            recoveryStep = .verifyingDisconnect
-            recoveryProgress = 0.2
-            var disconnected = false
-            for i in 1...20 {
-                if abortRecoveryRequested { throw CancellationError() }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                let data = try? await client.fetchRouterData(commands: ["ppp_status"])
-                recoveryMessage = "Bağlantının kesildiği doğrulanıyor (\(i)/20)..."
-                if data?.isPppDisconnected == true {
-                    disconnected = true
-                    break
-                }
-            }
-            guard disconnected else {
-                throw ZTEError.routerCommandFailed("Bağlantı kesme zaman aşımına uğradı")
-            }
-
-            // Adım 3: 3G Bandına Alınıyor
-            recoveryStep = .switchingTo3G
-            recoveryProgress = 0.35
-            recoveryMessage = "Taşıyıcı 3G (Only_WCDMA) moduna alınıyor..."
-            try await client.setBearerPreference("Only_WCDMA")
-            bearerChanged = true
-            if abortRecoveryRequested { throw CancellationError() }
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-
-            // Adım 4: 3G Şebekesi Kaydı Bekleniyor
-            recoveryStep = .verifying3G
-            recoveryProgress = 0.5
-            var registered3G = false
-            for i in 1...20 {
-                if abortRecoveryRequested { throw CancellationError() }
-                let data = try? await client.fetchRouterData(commands: ["network_type"])
-                let net = (data?.network_type ?? "").lowercased()
-                recoveryMessage = "3G şebekesine kayıt bekleniyor (\(i)/20) [\(data?.network_type ?? "Yok")]..."
-                if net.contains("wcdma") || net.contains("umts") || net.contains("hsdpa") ||
-                   net.contains("hsupa") || net.contains("hspa") || net.contains("3g") {
-                    registered3G = true
-                    break
-                }
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-            }
-            guard registered3G else {
-                throw ZTEError.routerCommandFailed("3G şebekesine kayıt zaman aşımına uğradı")
-            }
-
-            // Adım 5: Otomatik / 4G Moduna Dönülüyor
-            recoveryStep = .switchingToAuto
-            recoveryProgress = 0.65
-            recoveryMessage = "Taşıyıcı Otomatik (NETWORK_auto) moduna alınıyor..."
-            try await client.setBearerPreference("NETWORK_auto")
-            if abortRecoveryRequested { throw CancellationError() }
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-
-            // Adım 6: 4G/LTE Şebekesi Kaydı Bekleniyor
-            recoveryStep = .verifying4G
-            recoveryProgress = 0.8
-            var registered4G = false
-            for i in 1...25 {
-                if abortRecoveryRequested { throw CancellationError() }
-                let data = try? await client.fetchRouterData(commands: ["network_type"])
-                let net = (data?.network_type ?? "").lowercased()
-                recoveryMessage = "4G/LTE şebekesine kayıt bekleniyor (\(i)/25) [\(data?.network_type ?? "Yok")]..."
-                if net.contains("lte") || net.contains("4g") || net.contains("5g") ||
-                   net.contains("lte_a") || net.contains("lte-a") || net.contains("lte+") {
-                    registered4G = true
-                    break
-                }
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-            }
-            guard registered4G else {
-                throw ZTEError.routerCommandFailed("4G/LTE şebekesine kayıt zaman aşımına uğradı")
-            }
-
-            // Adım 7: Yeniden Bağlanılıyor
-            recoveryStep = .connecting
-            recoveryProgress = 0.9
-            recoveryMessage = "İnternet bağlantısı yeniden kuruluyor..."
-            try await client.connectNetwork()
-            if abortRecoveryRequested { throw CancellationError() }
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-
-            // Adım 8: İnternet Bağlantısı Doğrulanıyor
-            recoveryStep = .verifyingConnect
-            recoveryProgress = 0.95
-            var connected = false
-            for i in 1...20 {
-                if abortRecoveryRequested { throw CancellationError() }
-                let data = try? await client.fetchRouterData(commands: ["ppp_status"])
-                recoveryMessage = "İnternet bağlantısı doğrulanıyor (\(i)/20)..."
-                if data?.isPppConnected == true {
-                    connected = true
-                    break
-                }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-            guard connected else {
-                throw ZTEError.routerCommandFailed("İnternet bağlantısı kurulamadı")
-            }
-
-            recoveryStep = .completed
-            recoveryProgress = 1.0
-            recoveryMessage = "Hücre kurtarma başarıyla tamamlandı!"
-
-            // 4 saniye sonra otomatik sıfırla
-            Task {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                if self.recoveryStep == .completed {
-                    self.recoveryStep = .idle
-                }
-            }
-
-        } catch {
-            if abortRecoveryRequested || error is CancellationError {
-                recoveryMessage = "Hücre kurtarma kullanıcı tarafından iptal edildi."
-                if bearerChanged {
-                    recoveryMessage = "Eski moda geri dönülüyor (NETWORK_auto)..."
-                    try? await client.setBearerPreference("NETWORK_auto")
-                    try? await client.connectNetwork()
-                }
-                recoveryStep = .idle
-            } else {
+                let message = errorMessage ?? ZTEError.notLoggedIn.localizedDescription
                 recoveryStep = .failed
-                recoveryMessage = "Hata: \(error.localizedDescription)"
+                recoveryMessage = "Hata: \(message)"
+                if wasAutoRefresh {
+                    startPolling()
+                }
+                return
             }
         }
+
+        let workflow = CellRecoveryWorkflow(
+            client: client,
+            clock: recoveryClock,
+            isAborted: { [weak self] in self?.abortRecoveryRequested ?? false },
+            onProgress: { [weak self] step, progress, message in
+                guard let self else { return }
+                self.recoveryStep = step
+                self.recoveryProgress = progress
+                self.recoveryMessage = message
+            }
+        )
+        let outcome = await workflow.run()
+        applyRecoveryOutcome(outcome)
 
         if wasAutoRefresh {
             startPolling()
@@ -448,13 +340,96 @@ public final class RouterStore {
     }
 
     public func abortCellRecovery() {
+        guard isRecovering else { return }
         abortRecoveryRequested = true
         recoveryMessage = "İptal ediliyor..."
     }
 
     public func dismissRecovery() {
+        guard recoveryStep != .cleanupFailed else { return }
         recoveryStep = .idle
+        recoveryProgress = 0.0
         recoveryMessage = ""
+        recoveryCleanupError = nil
+    }
+
+    public func retryRecoveryCleanup() async {
+        guard recoveryStep == .cleanupFailed, !isRecoveryCleanupRetrying else { return }
+        isRecoveryCleanupRetrying = true
+        recoveryMessage = "Bağlantı geri yükleniyor..."
+
+        let wasAutoRefresh = autoRefresh
+        if autoRefresh {
+            await stopPollingAndWait()
+        }
+
+        let result = await CellRecoveryWorkflow.restoreNetwork(using: client)
+        isRecoveryCleanupRetrying = false
+
+        if result.succeeded {
+            recoveryCleanupError = nil
+            recoveryStep = .completed
+            recoveryProgress = 1.0
+            recoveryMessage = "Bağlantı ve eski mod geri yüklendi!"
+            scheduleCompletedReset()
+            if wasAutoRefresh {
+                startPolling()
+            } else {
+                await refresh()
+            }
+        } else {
+            let details = result.failureMessages.joined(separator: " ")
+            recoveryCleanupError = details
+            recoveryStep = .cleanupFailed
+            recoveryMessage = "Bağlantı hâlâ geri yüklenemedi: \(details)"
+            if wasAutoRefresh {
+                startPolling()
+            }
+        }
+    }
+
+    private func applyRecoveryOutcome(_ outcome: CellRecoveryOutcome) {
+        switch outcome {
+        case .completed:
+            recoveryCleanupError = nil
+            recoveryStep = .completed
+            recoveryProgress = 1.0
+            recoveryMessage = "Hücre kurtarma başarıyla tamamlandı!"
+            scheduleCompletedReset()
+        case .cancelled(let cleanup):
+            if cleanup.succeeded {
+                recoveryCleanupError = nil
+                recoveryStep = .idle
+                recoveryProgress = 0.0
+                recoveryMessage = "Hücre kurtarma kullanıcı tarafından iptal edildi."
+            } else {
+                let details = cleanup.failureMessages.joined(separator: " ")
+                recoveryCleanupError = details
+                recoveryStep = .cleanupFailed
+                recoveryMessage = "İptal edildi, ancak eski bağlantı ayarları geri yüklenemedi: \(details)"
+            }
+        case .failed(let message, let cleanup):
+            if cleanup.succeeded {
+                recoveryCleanupError = nil
+                recoveryStep = .failed
+                recoveryMessage = "Hata: \(message)"
+            } else {
+                let details = cleanup.failureMessages.joined(separator: " ")
+                recoveryCleanupError = details
+                recoveryStep = .cleanupFailed
+                recoveryMessage = "Hata: \(message) Eski bağlantı ayarları geri yüklenemedi: \(details)"
+            }
+        }
+    }
+
+    private func scheduleCompletedReset() {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self else { return }
+            if self.recoveryStep == .completed {
+                self.recoveryStep = .idle
+            }
+        }
     }
 
     // MARK: - Config Updating

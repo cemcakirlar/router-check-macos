@@ -230,7 +230,7 @@ public struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.link)
                 .font(.caption)
-                .disabled(store.isRecovering)
+                .disabled(!store.canStartRecovery)
 
                 Spacer()
 

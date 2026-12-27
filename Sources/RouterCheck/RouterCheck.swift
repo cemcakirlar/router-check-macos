@@ -12,6 +12,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if RecoveryTerminationGuard.shouldBlockTermination(isRecoveryActive: WindowManager.shared.store?.isRecoveryOperationActive == true) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Hücre Kurtarma devam ediyor"
+            alert.informativeText = "Yönlendirici yarım kalmış bir ağ yapılandırmasında kalmasın diye işlem sürerken uygulamadan çıkılamaz. Önce işlemi iptal edip temizliğin tamamlanmasını bekleyin."
+            alert.addButton(withTitle: "Tamam")
+            alert.runModal()
+            return .terminateCancel
+        }
         WindowManager.shared.isTerminating = true
         return .terminateNow
     }
