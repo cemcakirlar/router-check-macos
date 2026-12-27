@@ -37,7 +37,7 @@ Main capabilities implemented in the codebase:
 ├── Makefile                       # Developer, packaging, install, and release entry points
 ├── VERSION                        # Current SemVer version string (source of truth for builds)
 ├── BUILD_NUMBER                   # Current integer build number
-├── CHANGELOG.md                   # Keep a Changelog / SemVer history, updated by the release script
+├── CHANGELOG.md                   # Keep a Changelog history; normal PRs add entries under "## [Unreleased]"
 ├── README.md                      # English user-facing documentation
 ├── LICENSE                        # MIT License
 ├── Resources/
@@ -150,6 +150,7 @@ Direct commands:
 
 - Use Conventional Commits: `type(scope): summary`, for example `feat(menubar): ...`, `fix(window): ...`, `docs(agents): ...`, `style(menubar): ...`.
 - `scripts/release.sh` generates `CHANGELOG.md` from commit subjects since the previous tag. It groups `feat*` under Features, `fix*` under Bug Fixes, `perf*`/`refactor*` under Performance & Refactoring, `chore*`/`docs*`/`build*`/`ci*`/`test*`/`style*` under Maintenance & Tooling, and everything else under Other Changes. It skips subjects starting with `chore(release)` or `chore: release`.
+- **Changelog maintenance:** every notable merged PR/change must update `CHANGELOG.md` under `## [Unreleased]`, using Keep a Changelog categories consistent with the `scripts/release.sh` grouping (Features, Bug Fixes, Performance & Refactoring, Maintenance & Tooling, Other Changes). Normal PRs must not bump `VERSION` or `BUILD_NUMBER`, add a `## [vX.Y.Z]` release heading, create or push tags, or run release commands.
 - Keep the release commit subject format `chore(release): vX.Y.Z` so future releases skip it correctly.
 - Make focused commits with clear subjects; do not mix unrelated changes in one branch or PR.
 
@@ -226,21 +227,25 @@ Every PR must list each command run with its result. Any check not run must be w
 
 - `Risk: routine` changes (ordinary small fixes, UI copy/styles, tests, internal docs that do not change repository rules, behavior-preserving refactors within the existing architecture) may be merged by the maintainer once required checks/evidence pass, review is closed with no open findings, QA passes when required, and the branch is current.
 - `Risk: owner-required` changes always wait for the owner's explicit approval per PR or a recorded batch delegation. This includes repository rules such as this `AGENTS.md`, CI workflows, signing/entitlements/ATS/security/privacy changes, dependencies and major upgrades, deployment or release tooling, breaking or broad API/contract/architecture changes, schema/data changes, failed or unrun required checks, failed QA, open findings, conflicts, and unclear cases. When in doubt, classify as `owner-required`.
-- Only the maintainer/owner merges PRs. Contributors never merge their own PRs, create releases, or push tags without explicit instruction.
+- Only the maintainer/owner merges PRs. Contributors never merge their own PRs.
+- **Release and tag gate:** no release (`make release-patch`, `make release-minor`, `make release-major`, `make release-publish`, `make release-dry-run`, or any direct `scripts/release.sh` run), no `VERSION`/`BUILD_NUMBER` bump, no local or remote Git tag, and no GitHub Release may be created unless the owner explicitly instructs that release. Approval of an ordinary PR or normal work never implies release or tag approval.
 
 ## 9. Release Rules
 
+- **Explicit owner instruction required:** no release (no `make release-patch`, `make release-minor`, `make release-major`, `make release-publish`, `make release-dry-run`, or any direct `scripts/release.sh` run), no `VERSION`/`BUILD_NUMBER` bump, no local or remote Git tag, and no GitHub Release may be created unless the owner explicitly instructs that release. Approval of an ordinary PR or normal work never implies release or tag approval.
+- **Changelog maintenance in normal PRs:** every notable merged PR/change must update `CHANGELOG.md` under `## [Unreleased]` using Keep a Changelog categories consistent with the `scripts/release.sh` grouping. Normal PRs must not bump `VERSION`/`BUILD_NUMBER`, add a `## [vX.Y.Z]` release heading, create tags, or run release commands.
 - The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`). `VERSION` holds the version string and `BUILD_NUMBER` holds an incrementing integer build number; `scripts/release.sh` is the only writer for both. Do not edit them by hand in normal PRs.
-- Releases are created with `make release-patch`, `make release-minor`, `make release-major`, or `make release-publish VERSION=<x.y.z>`, which call `scripts/release.sh`. Only the owner/maintainer runs release commands, from `main` after the release PR is merged.
+- Releases are created with `make release-patch`, `make release-minor`, `make release-major`, or `make release-publish VERSION=<x.y.z>`, which call `scripts/release.sh`. Only the owner/maintainer runs release commands, only when the owner explicitly instructs that release, from `main` after the release PR is merged.
 - Actual `scripts/release.sh` behavior:
   1. Preflight: requires `git`, `swift`, `ditto`, and `shasum`; warns if `gh` is missing; refuses a dirty worktree unless `--dry-run` or `--allow-dirty` is passed; warns (but does not block) when the current branch is not `main`.
   2. Computes the new version from `VERSION`/`BUILD_NUMBER` (SemVer bump or explicit version) and increments `BUILD_NUMBER`.
-  3. Parses Conventional Commit subjects since the previous tag, writes release notes to `.build/release-notes-v<version>.md`, and prepends a new `## [v<version>]` section to `CHANGELOG.md` unless that version already exists.
+  3. Parses Conventional Commit subjects since the previous tag, writes release notes to `.build/release-notes-v<version>.md`, and prepends a new `## [v<version>]` section to `CHANGELOG.md` unless that version already exists. It does not read or remove an existing `## [Unreleased]` section.
   4. Updates `VERSION` and `BUILD_NUMBER` (skipped in `--dry-run`).
   5. Runs `scripts/package.sh --version <version>` unless `--skip-build` or `--dry-run`.
   6. Stages `VERSION`, `BUILD_NUMBER`, and `CHANGELOG.md`, commits `chore(release): vX.Y.Z` (commit failure is tolerated with `|| true`), deletes and recreates a local tag if it already exists, and creates an annotated tag with `git tag -a vX.Y.Z -m "Release vX.Y.Z"`.
   7. Unless `--no-push` or `--dry-run`, pushes the current branch and force-pushes the tag (`git push origin "$CURRENT_BRANCH"` and `git push origin "$TAG_NAME" --force`), then creates or updates the GitHub Release `Router Check vX.Y.Z` with `gh`, attaching `dist/Router-Check-v<version>-macOS.zip` and its `.sha256` file when present. Without a remote or with `--no-push`, it prints manual push/release commands.
-- Policy: never force-push `main` and never rewrite, move, or delete published release tags manually. Because the release script force-pushes the tag and recreates existing local tags, do not run release commands except as an explicit owner/maintainer release action. If a release step fails or a tag needs correction, stop and let the owner decide.
+- **Release handoff:** because `scripts/release.sh` generates a new `## [vX.Y.Z]` section from commits since the previous tag and does not manage `## [Unreleased]`, the release operator must reconcile or remove the `## [Unreleased]` section during an owner-approved release so the changelog does not contain duplicate or stale entries. Normal PRs leave `## [Unreleased]` in place.
+- Policy: never force-push `main` and never rewrite, move, or delete published release tags manually. Because the release script force-pushes the tag and recreates existing local tags, do not run release commands except as an explicit owner/maintainer release action with owner instruction. If a release step fails or a tag needs correction, stop and let the owner decide.
 - Release artifacts under `dist/` and `.build/` are gitignored and must never be committed. The current release uses ad-hoc signing, so published builds may trigger Gatekeeper warnings; do not change signing or notarization as part of a release fix without owner approval.
 
 ## 10. Known Pitfalls and Current Gaps
@@ -253,6 +258,7 @@ Only verified facts from the repository:
 - **Plaintext credential storage:** the router password lives in plaintext in `~/Library/Application Support/RouterCheck/config.json`; this is not Keychain-backed. Treat that file as secret and treat displayed telemetry (IMEI, MSISDN, IPs, MACs, cell ID) as private data.
 - **`make clean` is not clean-only:** `scripts/build.sh --clean` removes `.build/` and `build/` and then continues to build and bundle a Debug app.
 - **`make install` modifies the local machine:** it terminates any running `RouterCheck` process, removes and replaces `/Applications/Router Check.app` (or `~/Applications/Router Check.app`), clears quarantine attributes, and launches the app. `make package` writes `dist/` archives and `.build/staging`. Avoid both in routine PR checks.
-- **Release script force-pushes tags:** `scripts/release.sh` deletes and recreates a local tag if it exists and pushes it with `--force`; it also tolerates a failed release commit because the commit command ends with `|| true`. Release targets are owner/maintainer-only.
+- **Release script force-pushes tags:** `scripts/release.sh` deletes and recreates a local tag if it exists and pushes it with `--force`; it also tolerates a failed release commit because the commit command ends with `|| true`. Release targets are owner/maintainer-only and require explicit owner instruction for each release.
+- **Changelog duplication risk:** `scripts/release.sh` generates a new `## [vX.Y.Z]` section from commit subjects and does not read or remove `## [Unreleased]`. On an owner-approved release, the release operator must reconcile or remove the `Unreleased` section to avoid duplicate or stale entries.
 - **Host and auth behavior:** `ZTEClient` sends plain HTTP requests to `http://<host>/goform...` with no TLS; login uses a hardcoded `admin` username and Base64-encoded password. `RouterStore.refresh()` re-authenticates when `network_provider` is missing or empty, which is a compatibility heuristic for some routers. Preserve these behaviors unless the task explicitly changes them.
 - **Config compatibility:** `AppConfig` decodes a fixed set of snake_case keys; adding non-optional fields or changing interval units can break existing user configs or misread legacy values. Update the load/migration path carefully and keep defaults safe.
