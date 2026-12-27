@@ -26,6 +26,54 @@ public struct MenuBarPopoverView: View {
         return formatter.string(from: date)
     }
 
+    private var freshnessText: String {
+        switch store.dataFreshness {
+        case .live:
+            return "Güncel · \(formattedTime)"
+        case .paused:
+            return "Duraklatıldı · \(formattedTime)"
+        case .stale:
+            return "Veri eski · \(formattedTime)"
+        case .unavailable:
+            return store.status.title
+        }
+    }
+
+    private var freshnessColor: Color {
+        switch store.dataFreshness {
+        case .live:
+            return .secondary
+        case .paused:
+            return .orange
+        case .stale:
+            return .red
+        case .unavailable:
+            return store.status == .connected ? .secondary : .orange
+        }
+    }
+
+    private var freshnessDotColor: Color {
+        switch store.dataFreshness {
+        case .live:
+            return .green
+        case .paused:
+            return .orange
+        case .stale:
+            return .red
+        case .unavailable:
+            return store.status == .connected ? .green : .orange
+        }
+    }
+
+    private var dataOpacity: Double {
+        switch store.dataFreshness {
+        case .stale, .paused:
+            return 0.55
+        case .live, .unavailable:
+            return 1.0
+        }
+    }
+
     private var routerTitle: String {
         if let hw = data?.hardware_version, !hw.isEmpty {
             return "ZTE \(hw)"
@@ -45,12 +93,12 @@ public struct MenuBarPopoverView: View {
 
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(store.status == .connected ? Color.green : Color.orange)
+                            .fill(freshnessDotColor)
                             .frame(width: 6, height: 6)
 
-                        Text(store.status == .connected ? "Güncel · \(formattedTime)" : store.status.title)
+                        Text(freshnessText)
                             .font(.caption2)
-                            .foregroundColor(store.status == .connected ? Color.secondary : Color.orange)
+                            .foregroundColor(freshnessColor)
                     }
                 }
 
@@ -210,6 +258,7 @@ public struct MenuBarPopoverView: View {
                                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
                         }
                 }
+                .opacity(dataOpacity)
 
                 // 2x2 Grid for Key Metrics (Mirrors EnergyCard grid in Deye)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -254,6 +303,7 @@ public struct MenuBarPopoverView: View {
                         tintColor: .red
                     )
                 }
+                .opacity(dataOpacity)
             }
 
             Divider()

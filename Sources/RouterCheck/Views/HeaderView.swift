@@ -14,8 +14,33 @@ public struct HeaderView: View {
         return formatter.string(from: date)
     }
 
+    private var freshnessText: String? {
+        guard !formattedTime.isEmpty else { return nil }
+        switch store.dataFreshness {
+        case .live:
+            return "Güncel · \(formattedTime)"
+        case .paused:
+            return "Duraklatıldı · \(formattedTime)"
+        case .stale:
+            return "Veri eski · \(formattedTime)"
+        case .unavailable:
+            return nil
+        }
+    }
+
+    private var freshnessColor: Color {
+        switch store.dataFreshness {
+        case .live, .unavailable:
+            return .secondary
+        case .paused:
+            return .orange
+        case .stale:
+            return .red
+        }
+    }
+
     private var isSettingsBlocked: Bool {
-        store.isActionInFlight || store.pendingConfirmation != nil
+        store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange
     }
 
     public var body: some View {
@@ -92,10 +117,11 @@ public struct HeaderView: View {
 
             // Auto-refresh & Manual refresh controls
             HStack(spacing: 6) {
-                if !formattedTime.isEmpty {
-                    Text(formattedTime)
+                if let freshnessText {
+                    Text(freshnessText)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(freshnessColor)
+                        .lineLimit(1)
                 }
 
                 Button {

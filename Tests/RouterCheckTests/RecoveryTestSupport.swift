@@ -116,6 +116,7 @@ actor MockRouterClient: RouterClient {
     private var networkTypes: [String] = ["WCDMA", "LTE"]
     private var pppIndex = 0
     private var networkIndex = 0
+    private var fetchError: StubRouterError?
     private var onEvent: (@Sendable (String) -> Void)?
     private var gates: [String: AsyncGate] = [:]
     private var signals: [String: AsyncSignal] = [:]
@@ -140,6 +141,14 @@ actor MockRouterClient: RouterClient {
 
     func setDisconnectZTEError(_ error: ZTEError?) {
         disconnectZTEError = error
+    }
+
+    func setFetchError(_ message: String?) {
+        fetchError = message.map(StubRouterError.init(message:))
+    }
+
+    func setTelemetry(_ data: RouterData) {
+        telemetry = data
     }
 
     func setConnectFailures(_ count: Int, message: String = "mock connect failure") {
@@ -230,8 +239,12 @@ actor MockRouterClient: RouterClient {
     }
 
     func fetchRouterData() async throws -> RouterData {
+        let response = telemetry
         await record("fetch:default")
-        return telemetry
+        if let fetchError {
+            throw fetchError
+        }
+        return response
     }
 
     func login(password: String) async throws {
