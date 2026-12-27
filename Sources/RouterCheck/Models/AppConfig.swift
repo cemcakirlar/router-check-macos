@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public struct AppConfig: Codable, Sendable, Equatable {
     public static let minimumRefreshIntervalMinutes = 1
@@ -6,6 +7,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
     private static let legacyMillisecondsPerMinute = 60_000
 
     public var router_ip: String
+    /// Held in memory for router login and Settings input only. Never encoded to the config file;
+    /// production persistence stores it in the Keychain through `ConfigStore`.
     public var router_password: String
     /// Auto refresh interval in minutes (integer)
     public var auto_refresh_interval: Int
@@ -29,6 +32,37 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.theme_mode = theme_mode
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case router_ip
+        case router_password
+        case auto_refresh_interval
+        case auto_refresh_on_startup
+        case main_window_on_startup
+        case theme_mode
+    }
+
+    /// Decodes legacy config files that may still contain a plaintext `router_password`.
+    /// The decoded password stays in memory for migration/current session use.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.router_ip = try container.decode(String.self, forKey: .router_ip)
+        self.router_password = try container.decodeIfPresent(String.self, forKey: .router_password) ?? ""
+        self.auto_refresh_interval = try container.decode(Int.self, forKey: .auto_refresh_interval)
+        self.auto_refresh_on_startup = try container.decode(Bool.self, forKey: .auto_refresh_on_startup)
+        self.main_window_on_startup = try container.decode(String.self, forKey: .main_window_on_startup)
+        self.theme_mode = try container.decode(String.self, forKey: .theme_mode)
+    }
+
+    /// Encodes every setting except `router_password`; the password is never written to the config file.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(router_ip, forKey: .router_ip)
+        try container.encode(auto_refresh_interval, forKey: .auto_refresh_interval)
+        try container.encode(auto_refresh_on_startup, forKey: .auto_refresh_on_startup)
+        try container.encode(main_window_on_startup, forKey: .main_window_on_startup)
+        try container.encode(theme_mode, forKey: .theme_mode)
+    }
+
     public static let `default` = AppConfig()
 
     public var refreshIntervalMinutes: Int {
@@ -44,21 +78,22 @@ public struct AppConfig: Codable, Sendable, Equatable {
         min(max(minutes, minimumRefreshIntervalMinutes), maximumRefreshIntervalMinutes)
     }
 
-    private static var configURL: URL {
-        let fileManager = FileManager.default
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("RouterCheck", isDirectory: true)
-        if !fileManager.fileExists(atPath: dir.path) {
-            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-        }
-        return dir.appendingPathComponent("config.json")
+    /// Default config file URL under Application Support. Does not create directories.
+    public static func defaultConfigURL() -> URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport
+            .appendingPathComponent("RouterCheck", isDirectory: true)
+            .appendingPathComponent("config.json")
     }
 
     /// Loads config from `url`, or the default Application Support location when `url` is nil.
     /// Stored values 1...1440 are minutes. Larger values are legacy milliseconds: convert with
     /// integer division by 60,000, then clamp to 1...1440. Normalized values are written back.
+    ///
+    /// This is a file-only helper for legacy callers; production loading (including Keychain
+    /// migration and malformed-file warnings) goes through `ConfigStore`.
     public static func load(from url: URL? = nil) -> AppConfig {
-        let fileURL = url ?? configURL
+        let fileURL = url ?? defaultConfigURL()
         guard let data = try? Data(contentsOf: fileURL),
               var config = try? JSONDecoder().decode(AppConfig.self, from: data) else {
             return .default
@@ -71,25 +106,63 @@ public struct AppConfig: Codable, Sendable, Equatable {
         let sanitized = sanitizedRefreshIntervalMinutes(migrated)
         if sanitized != stored {
             config.auto_refresh_interval = sanitized
-            config.save(to: fileURL)
+            // Never drop an unmigrated legacy plaintext password by rewriting this file here.
+            if config.router_password.isEmpty {
+                try? config.save(to: fileURL)
+            }
         }
         return config
     }
 
-    /// Saves config to `url`, or the default Application Support location when `url` is nil.
-    public func save(to url: URL? = nil) {
-        let fileURL = url ?? Self.configURL
+    /// Saves the non-secret config fields to `url` (or the default Application Support location).
+    /// The config file is created with mode 0600 inside a 0700 directory.
+    public func save(to url: URL? = nil) throws {
+        let fileURL = url ?? Self.defaultConfigURL()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(self)
+        try Self.writeConfigData(data, to: fileURL)
+    }
+
+    static func writeConfigData(_ data: Data, to fileURL: URL) throws {
+        let fileManager = FileManager.default
+        let directory = fileURL.deletingLastPathComponent()
+        try fileManager.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+
+        let temporaryURL = directory.appendingPathComponent(".\(fileURL.lastPathComponent).tmp-\(UUID().uuidString)")
+        guard fileManager.createFile(
+            atPath: temporaryURL.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        ) else {
+            throw AppConfigFileError.writeFailed("Geçici ayar dosyası oluşturulamadı.")
+        }
+
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(self)
-            try data.write(to: fileURL, options: .atomic)
+            try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporaryURL.path)
+            guard rename(temporaryURL.path, fileURL.path) == 0 else {
+                let code = errno
+                throw AppConfigFileError.writeFailed(String(cString: strerror(code)))
+            }
         } catch {
-            print("Failed to save config: \(error)")
+            try? fileManager.removeItem(at: temporaryURL)
+            throw error
+        }
+    }
+}
+
+enum AppConfigFileError: Error, LocalizedError {
+    case writeFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .writeFailed(let reason):
+            return "Ayar dosyası yazılamadı: \(reason)"
         }
     }
 }

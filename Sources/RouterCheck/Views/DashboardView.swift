@@ -13,6 +13,31 @@ public struct DashboardView: View {
 
             Divider()
 
+            if let configError = store.configErrorMessage {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                    Text(configError)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button("Ayarları Aç") {
+                        store.isSettingsPresented = true
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                    Button("Kapat") {
+                        store.clearConfigError()
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.12))
+            }
+
             if let error = store.errorMessage, store.status != .connected {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")

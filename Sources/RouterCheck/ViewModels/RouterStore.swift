@@ -38,6 +38,8 @@ public final class RouterStore {
     public var autoRefresh: Bool = true
     public var lastUpdate: Date?
     public var errorMessage: String?
+    /// Latest config load/save warning or error shown in the UI. Cleared after a successful save or dismissal.
+    public var configErrorMessage: String?
 
     // Sparklines history (max 50 items)
     public var rsrpHistory: [Double] = []
@@ -70,7 +72,7 @@ public final class RouterStore {
 
     private let client: any RouterClient
     private let recoveryClock: RecoveryClock
-    private let persistConfig: (AppConfig) -> Void
+    private let persistConfig: (AppConfig) throws -> Void
     private var pollingTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
     private var inFlightLoginTask: Task<Void, Never>?
@@ -113,13 +115,18 @@ public final class RouterStore {
     }
 
     public init(recoveryClock: RecoveryClock = .live) {
-        let loadedConfig = AppConfig.load()
+        let configStore = ConfigStore(passwordStore: KeychainPasswordStore())
+        let loadResult = configStore.load()
+        let loadedConfig = loadResult.config
         self.config = loadedConfig
         self.autoRefresh = loadedConfig.auto_refresh_on_startup
         self.isWindowVisible = (loadedConfig.main_window_on_startup != "hidden")
         self.client = ZTEClient(host: loadedConfig.router_ip)
         self.recoveryClock = recoveryClock
-        self.persistConfig = { $0.save() }
+        self.persistConfig = { config in
+            try configStore.save(config)
+        }
+        self.configErrorMessage = loadResult.warningMessage
 
         WindowManager.shared.store = self
 
@@ -134,7 +141,8 @@ public final class RouterStore {
         config: AppConfig,
         client: any RouterClient,
         recoveryClock: RecoveryClock = .live,
-        persistConfig: @escaping (AppConfig) -> Void = { $0.save() }
+        persistConfig: @escaping (AppConfig) throws -> Void = { try $0.save() },
+        configErrorMessage: String? = nil
     ) {
         self.config = config
         self.autoRefresh = false
@@ -142,6 +150,7 @@ public final class RouterStore {
         self.client = client
         self.recoveryClock = recoveryClock
         self.persistConfig = persistConfig
+        self.configErrorMessage = configErrorMessage
     }
 
     // MARK: - Polling Management
@@ -499,6 +508,7 @@ public final class RouterStore {
 
     // MARK: - Config Updating
 
+    @discardableResult
     public func updateConfig(
         ip: String,
         password: String,
@@ -506,21 +516,30 @@ public final class RouterStore {
         autoRefreshOnStartup: Bool,
         mainWindowOnStartup: String,
         themeMode: String
-    ) {
-        guard !isRecoveryOperationActive else { return }
+    ) -> Bool {
+        guard !isRecoveryOperationActive else { return false }
         let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitizedInterval = AppConfig.sanitizedRefreshIntervalMinutes(intervalMinutes)
         let hostChanged = (config.router_ip != trimmedIp)
         let intervalChanged = (config.auto_refresh_interval != sanitizedInterval)
 
-        config.router_ip = trimmedIp
-        config.router_password = password
-        config.auto_refresh_interval = sanitizedInterval
-        config.auto_refresh_on_startup = autoRefreshOnStartup
-        config.main_window_on_startup = mainWindowOnStartup
-        config.theme_mode = themeMode
-        persistConfig(config)
+        var updated = config
+        updated.router_ip = trimmedIp
+        updated.router_password = password
+        updated.auto_refresh_interval = sanitizedInterval
+        updated.auto_refresh_on_startup = autoRefreshOnStartup
+        updated.main_window_on_startup = mainWindowOnStartup
+        updated.theme_mode = themeMode
 
+        do {
+            try persistConfig(updated)
+        } catch {
+            configErrorMessage = "Ayarlar kaydedilemedi: \(error.localizedDescription)"
+            return false
+        }
+
+        config = updated
+        configErrorMessage = nil
         Self.applyThemeMode(themeMode)
 
         Task {
@@ -532,5 +551,10 @@ public final class RouterStore {
                 startPolling()
             }
         }
+        return true
+    }
+
+    public func clearConfigError() {
+        configErrorMessage = nil
     }
 }
