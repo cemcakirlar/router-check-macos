@@ -2,13 +2,13 @@ import XCTest
 import os
 @testable import RouterCheck
 
-private struct StubPasswordStoreError: LocalizedError, Sendable {
+struct StubPasswordStoreError: LocalizedError, Sendable {
     let message: String
 
     var errorDescription: String? { message }
 }
 
-private final class InMemoryPasswordStore: PasswordStore, @unchecked Sendable {
+final class InMemoryPasswordStore: PasswordStore, @unchecked Sendable {
     struct State: Sendable {
         var password: String?
         var readErrorMessage: String?
@@ -172,7 +172,7 @@ final class ConfigStoreTests: XCTestCase {
         XCTAssertEqual((object["auto_refresh_interval"] as? NSNumber)?.intValue, 120)
         XCTAssertEqual(object["theme_mode"] as? String, "dark")
         XCTAssertEqual(try permissions(at: url), 0o600)
-        XCTAssertEqual(try permissions(at: temporaryDirectory), 0o700)
+        XCTAssertEqual(try permissions(at: temporaryDirectory), 0o755)
     }
 
     func testLegacyMigrationRunsOnlyOnce() throws {
@@ -333,7 +333,7 @@ final class ConfigStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), dataBeforeLoad)
     }
 
-    func testSaveTightensExistingBroadPermissions() throws {
+    func testSaveTightensExistingFilePermissionsWithoutChangingInjectedDirectory() throws {
         let url = configURL()
         try writeRawConfig(legacyConfigJSON(password: ""), to: url, directoryPermissions: 0o755)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
@@ -351,7 +351,99 @@ final class ConfigStoreTests: XCTestCase {
         try store.save(config)
 
         XCTAssertEqual(try permissions(at: url), 0o600)
-        XCTAssertEqual(try permissions(at: temporaryDirectory), 0o700)
+        XCTAssertEqual(try permissions(at: temporaryDirectory), 0o755)
+    }
+
+    func testDefaultConfigDirectoryIsRecognizedForPrivatePermissions() {
+        XCTAssertTrue(AppConfig.isDefaultConfigDirectory(AppConfig.defaultConfigURL().deletingLastPathComponent()))
+        XCTAssertFalse(AppConfig.isDefaultConfigDirectory(temporaryDirectory))
+    }
+
+    // MARK: - Unknown password state after transient Keychain read failure
+
+    func testTransientKeychainReadFailureDoesNotDeleteStoredPasswordOnSave() throws {
+        let url = configURL()
+        let passwords = InMemoryPasswordStore(password: "sample-real-secret")
+        passwords.setReadError("geçici kilit")
+        let store = ConfigStore(configURL: url, passwordStore: passwords)
+
+        let loadResult = store.load()
+        XCTAssertFalse(loadResult.passwordStateKnown)
+        XCTAssertEqual(loadResult.config.router_password, "")
+        XCTAssertEqual(loadResult.warnings.count, 1)
+        guard case .keychainReadFailed = loadResult.warnings[0] else {
+            return XCTFail("Expected keychainReadFailed, got \(loadResult.warnings)")
+        }
+
+        // The transient failure clears before the user presses Save in Settings.
+        passwords.setReadError(nil)
+        var editedConfig = loadResult.config
+        editedConfig.router_ip = "10.0.0.99"
+        editedConfig.theme_mode = "dark"
+
+        XCTAssertThrowsError(try store.save(editedConfig)) { error in
+            guard case ConfigStoreError.passwordStateUnknown = error else {
+                return XCTFail("Expected passwordStateUnknown, got \(error)")
+            }
+            XCTAssertTrue(error.localizedDescription.contains("yeniden girin"))
+        }
+
+        XCTAssertEqual(passwords.password, "sample-real-secret")
+        XCTAssertEqual(passwords.deleteCount, 0)
+        XCTAssertEqual(passwords.saveCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+        // Once the user explicitly enters a new password, saving must be allowed.
+        editedConfig.router_password = "sample-new-secret"
+        try store.save(editedConfig)
+        XCTAssertEqual(passwords.password, "sample-new-secret")
+        XCTAssertEqual(passwords.deleteCount, 0)
+
+        let loaded = store.load()
+        XCTAssertTrue(loaded.passwordStateKnown)
+        XCTAssertEqual(loaded.config.router_password, "sample-new-secret")
+        XCTAssertEqual(loaded.config.router_ip, "10.0.0.99")
+        XCTAssertTrue(loaded.warnings.isEmpty)
+    }
+
+    func testTransientKeychainReadFailureWithLegacyPlaintextDoesNotOverwriteCurrentPassword() throws {
+        let url = configURL()
+        let legacy = legacyConfigJSON(password: "stale-legacy-secret")
+        try writeRawConfig(legacy, to: url)
+        let passwords = InMemoryPasswordStore(password: "sample-real-keychain-secret")
+        passwords.setReadError("geçici kilit")
+        let store = ConfigStore(configURL: url, passwordStore: passwords)
+
+        let loadResult = store.load()
+        XCTAssertFalse(loadResult.passwordStateKnown)
+        XCTAssertEqual(loadResult.config.router_password, "stale-legacy-secret")
+        XCTAssertEqual(loadResult.warnings.count, 1)
+        guard case .keychainReadFailed = loadResult.warnings[0] else {
+            return XCTFail("Expected keychainReadFailed, got \(loadResult.warnings)")
+        }
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), legacy)
+
+        passwords.setReadError(nil)
+        var editedConfig = loadResult.config
+        editedConfig.router_ip = "10.0.0.99"
+
+        XCTAssertThrowsError(try store.save(editedConfig)) { error in
+            guard case ConfigStoreError.passwordStateUnknown = error else {
+                return XCTFail("Expected passwordStateUnknown, got \(error)")
+            }
+        }
+
+        XCTAssertEqual(passwords.password, "sample-real-keychain-secret")
+        XCTAssertEqual(passwords.saveCount, 0)
+        XCTAssertEqual(passwords.deleteCount, 0)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), legacy)
+
+        editedConfig.router_password = "sample-new-secret"
+        try store.save(editedConfig)
+        XCTAssertEqual(passwords.password, "sample-new-secret")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(text.contains("router_password"))
+        XCTAssertFalse(text.contains("stale-legacy-secret"))
     }
 
     func testSavingEmptyPasswordDeletesKeychainItem() throws {

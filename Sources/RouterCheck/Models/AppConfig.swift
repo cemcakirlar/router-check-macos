@@ -124,15 +124,24 @@ public struct AppConfig: Codable, Sendable, Equatable {
         try Self.writeConfigData(data, to: fileURL)
     }
 
+    static func isDefaultConfigDirectory(_ directory: URL) -> Bool {
+        directory.standardizedFileURL.path == defaultConfigURL().deletingLastPathComponent().standardizedFileURL.path
+    }
+
     static func writeConfigData(_ data: Data, to fileURL: URL) throws {
         let fileManager = FileManager.default
         let directory = fileURL.deletingLastPathComponent()
+        let directoryExisted = fileManager.fileExists(atPath: directory.path)
         try fileManager.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        // Only enforce 0700 on the app-owned default directory or a newly created private directory;
+        // never change permissions of an arbitrary existing injected parent directory.
+        if isDefaultConfigDirectory(directory) || !directoryExisted {
+            try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        }
 
         let temporaryURL = directory.appendingPathComponent(".\(fileURL.lastPathComponent).tmp-\(UUID().uuidString)")
         guard fileManager.createFile(

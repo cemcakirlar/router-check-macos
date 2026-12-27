@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum ConfigStoreError: Error, LocalizedError, Equatable, Sendable {
     case malformedConfig
@@ -7,6 +8,7 @@ public enum ConfigStoreError: Error, LocalizedError, Equatable, Sendable {
     case keychainMigrationFailed(String)
     case keychainSaveFailed(String)
     case configSaveFailed(String)
+    case passwordStateUnknown
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +24,8 @@ public enum ConfigStoreError: Error, LocalizedError, Equatable, Sendable {
             return "Router şifresi Anahtar Zinciri'ne kaydedilemedi: \(reason)"
         case .configSaveFailed(let reason):
             return "Ayar dosyası kaydedilemedi: \(reason)"
+        case .passwordStateUnknown:
+            return "Router şifresi Anahtar Zinciri'nden okunamadı. Lütfen router şifresini yeniden girin ve tekrar deneyin."
         }
     }
 }
@@ -29,23 +33,33 @@ public enum ConfigStoreError: Error, LocalizedError, Equatable, Sendable {
 public struct ConfigLoadResult: Equatable, Sendable {
     public let config: AppConfig
     public let warnings: [ConfigStoreError]
+    /// False when the Keychain could not be read during load, so the in-memory password may not match it.
+    public let passwordStateKnown: Bool
 
     public var warningMessage: String? {
         guard !warnings.isEmpty else { return nil }
         return warnings.map(\.localizedDescription).joined(separator: " ")
     }
 
-    public init(config: AppConfig, warnings: [ConfigStoreError]) {
+    public init(config: AppConfig, warnings: [ConfigStoreError], passwordStateKnown: Bool = true) {
         self.config = config
         self.warnings = warnings
+        self.passwordStateKnown = passwordStateKnown
     }
 }
 
 /// Coordinates the non-secret config file with the Keychain-backed router password.
 /// Legacy plaintext passwords are migrated once and stripped from the config file.
-public struct ConfigStore: Sendable {
+public final class ConfigStore: @unchecked Sendable {
     public let configURL: URL?
     private let passwordStore: any PasswordStore
+
+    private struct RuntimeState: Sendable {
+        var passwordStateKnown = true
+        var loadedPassword = ""
+    }
+
+    private let runtimeState = OSAllocatedUnfairLock(initialState: RuntimeState())
 
     public init(configURL: URL? = nil, passwordStore: any PasswordStore) {
         self.configURL = configURL
@@ -150,12 +164,32 @@ public struct ConfigStore: Sendable {
             }
         }
 
-        return ConfigLoadResult(config: config, warnings: warnings)
+        let finalPassword = password
+        let finalPasswordStateKnown = keychainReadSucceeded
+        runtimeState.withLock { state in
+            state.passwordStateKnown = finalPasswordStateKnown
+            state.loadedPassword = finalPassword
+        }
+        return ConfigLoadResult(
+            config: config,
+            warnings: warnings,
+            passwordStateKnown: finalPasswordStateKnown
+        )
     }
 
     public func save(_ config: AppConfig) throws {
         var normalized = config
         normalized.auto_refresh_interval = AppConfig.sanitizedRefreshIntervalMinutes(config.auto_refresh_interval)
+
+        let currentState = runtimeState.withLock { $0 }
+        if !currentState.passwordStateKnown {
+            let explicitlyEnteredNewPassword =
+                !normalized.router_password.isEmpty &&
+                normalized.router_password != currentState.loadedPassword
+            guard explicitlyEnteredNewPassword else {
+                throw ConfigStoreError.passwordStateUnknown
+            }
+        }
 
         let previousPassword: String?
         do {
@@ -187,6 +221,12 @@ public struct ConfigStore: Sendable {
                 // Best-effort rollback; surface the original config save failure.
             }
             throw ConfigStoreError.configSaveFailed(error.localizedDescription)
+        }
+
+        let savedPassword = normalized.router_password
+        runtimeState.withLock { state in
+            state.passwordStateKnown = true
+            state.loadedPassword = savedPassword
         }
     }
 }
