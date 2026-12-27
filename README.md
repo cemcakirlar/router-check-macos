@@ -81,7 +81,7 @@ Note: `make clean` removes `.build/` and `build/` and then builds the Debug bund
 
 ### Version Management and Releasing
 
-Releases are owner/maintainer-only, run from `main` (or the explicitly configured `RELEASE_BRANCH`), and follow Semantic Versioning. The release script refuses non-release branches and existing local or remote tags, aborts if the release commit or tag verification fails, never force-pushes tags, and skips GitHub Release creation/attachment when no distribution assets exist.
+Releases are owner/maintainer-only, run from `main` (or the explicitly configured `RELEASE_BRANCH`), and follow Semantic Versioning. Push releases require an `origin` remote and abort before writing anything if `origin` is missing or cannot be reached for the remote-tag check. The release script refuses non-release branches and existing local or remote tags, aborts if the release commit or tag verification fails, never force-pushes tags, and skips GitHub Release creation/attachment when no distribution assets exist.
 
 Before a real release, the release operator must reconcile `CHANGELOG.md`'s `## [Unreleased]` entries during an owner-approved release. Either remove that reconciled section before running a Make target, or pass `--reconcile-unreleased` directly to `scripts/release.sh` to confirm the owner-approved reconciliation (the script then removes the Unreleased block before prepending the new release notes). Real releases fail while `## [Unreleased]` exists without that confirmation.
 

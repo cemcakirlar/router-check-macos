@@ -140,6 +140,13 @@ if [ "$CURRENT_BRANCH" != "$RELEASE_BRANCH" ]; then
     exit 1
 fi
 
+if [ "$NO_PUSH" = false ] && [ "$DRY_RUN" = false ]; then
+    if ! git remote get-url origin >/dev/null 2>&1; then
+        echo -e "${RED}❌ The 'origin' remote is required for push releases (use --no-push for local-only releases).${NC}"
+        exit 1
+    fi
+fi
+
 if [ "$DRY_RUN" = false ] && [ -f "$CHANGELOG_FILE" ] && grep -q '^## \[Unreleased\]' "$CHANGELOG_FILE"; then
     if [ "$RECONCILE_UNRELEASED" = false ]; then
         echo -e "${RED}❌ CHANGELOG.md still contains a ## [Unreleased] section.${NC}"
@@ -197,7 +204,11 @@ fi
 
 HAS_REMOTE=$(git remote 2>/dev/null || true)
 if [ -n "$HAS_REMOTE" ] && [ "$NO_PUSH" = false ] && [ "$DRY_RUN" = false ]; then
-    REMOTE_TAG=$(git ls-remote --tags origin "refs/tags/${TAG_NAME}" 2>/dev/null || true)
+    if ! REMOTE_TAG=$(git ls-remote --tags origin "refs/tags/${TAG_NAME}" 2>&1); then
+        echo -e "${RED}❌ Could not reach origin to verify existing tags; refusing to release.${NC}"
+        echo -e "   ${REMOTE_TAG}"
+        exit 1
+    fi
     if [ -n "$REMOTE_TAG" ]; then
         echo -e "${RED}❌ Tag ${TAG_NAME} already exists on origin. Refusing to overwrite an existing tag.${NC}"
         exit 1
