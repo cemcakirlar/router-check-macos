@@ -68,9 +68,10 @@ public final class RouterStore {
         isRecovering || isRecoveryCleanupRetrying
     }
 
-    private let client: ZTEClient
+    private let client: any RouterClient
     private let recoveryClock: RecoveryClock
     private var pollingTask: Task<Void, Never>?
+    private var inFlightRefreshTask: Task<Void, Never>?
 
     public var colorScheme: ColorScheme? {
         switch config.theme_mode {
@@ -126,22 +127,34 @@ public final class RouterStore {
         }
     }
 
+    init(
+        config: AppConfig,
+        client: any RouterClient,
+        recoveryClock: RecoveryClock = .live
+    ) {
+        self.config = config
+        self.autoRefresh = false
+        self.isWindowVisible = true
+        self.client = client
+        self.recoveryClock = recoveryClock
+    }
+
     // MARK: - Polling Management
 
     public func startPolling() {
-        guard !isRecovering else { return }
+        guard !isRecoveryOperationActive else { return }
         stopPolling()
         autoRefresh = true
         pollingTask = Task { [weak self] in
             guard let self = self else { return }
             // Immediately perform a refresh upon starting or resuming polling
-            await self.performRefresh()
+            await self.refresh()
 
             while !Task.isCancelled {
                 let interval = self.config.refreshIntervalSeconds
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard !Task.isCancelled else { break }
-                await self.performRefresh()
+                await self.refresh()
             }
         }
     }
@@ -171,13 +184,36 @@ public final class RouterStore {
     // MARK: - Refresh & Telemetry Fetching
 
     public func refresh() async {
-        guard !isRecovering else { return }
-        await performRefresh()
+        guard !isRecoveryOperationActive else { return }
+        await performTrackedRefresh()
+    }
+
+    private func waitForInFlightRefresh() async {
+        if let task = inFlightRefreshTask {
+            await task.value
+        }
+    }
+
+    private func performTrackedRefresh() async {
+        if let task = inFlightRefreshTask {
+            await task.value
+            return
+        }
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.performRefresh()
+        }
+        inFlightRefreshTask = task
+        await task.value
     }
 
     private func performRefresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
+        defer {
+            isRefreshing = false
+            inFlightRefreshTask = nil
+        }
 
         do {
             if case .offline = status {
@@ -229,13 +265,12 @@ public final class RouterStore {
             self.status = .error(desc)
             self.errorMessage = desc
         }
-
-        self.isRefreshing = false
     }
 
     // MARK: - Authentication Actions
 
     public func login() async {
+        guard !isRecoveryOperationActive else { return }
         status = .loggingIn
         do {
             try await client.login(password: config.router_password)
@@ -247,6 +282,7 @@ public final class RouterStore {
     }
 
     public func logout() async {
+        guard !isRecoveryOperationActive else { return }
         do {
             try await client.logout()
             self.routerData = nil
@@ -264,6 +300,7 @@ public final class RouterStore {
     // MARK: - Network Control Actions
 
     public func disconnectPPP() async {
+        guard !isRecoveryOperationActive else { return }
         do {
             try await client.disconnectNetwork()
             await refresh()
@@ -273,6 +310,7 @@ public final class RouterStore {
     }
 
     public func connectPPP() async {
+        guard !isRecoveryOperationActive else { return }
         do {
             try await client.connectNetwork()
             await refresh()
@@ -282,6 +320,7 @@ public final class RouterStore {
     }
 
     public func setBearerPreference(_ preference: String) async {
+        guard !isRecoveryOperationActive else { return }
         do {
             try await client.setBearerPreference(preference)
             await refresh()
@@ -304,9 +343,10 @@ public final class RouterStore {
         if autoRefresh {
             await stopPollingAndWait()
         }
+        await waitForInFlightRefresh()
 
         if status != .connected {
-            await performRefresh()
+            await performTrackedRefresh()
             if status != .connected {
                 let message = errorMessage ?? ZTEError.notLoggedIn.localizedDescription
                 recoveryStep = .failed
@@ -362,6 +402,7 @@ public final class RouterStore {
         if autoRefresh {
             await stopPollingAndWait()
         }
+        await waitForInFlightRefresh()
 
         let result = await CellRecoveryWorkflow.restoreNetwork(using: client)
         isRecoveryCleanupRetrying = false

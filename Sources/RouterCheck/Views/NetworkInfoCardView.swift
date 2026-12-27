@@ -62,6 +62,7 @@ public struct NetworkInfoCardView: View {
                                 .foregroundColor(.red)
                         }
                         .buttonStyle(.bordered)
+                        .disabled(store.isRecoveryOperationActive)
                     } else {
                         Button {
                             Task { await store.connectPPP() }
@@ -71,6 +72,7 @@ public struct NetworkInfoCardView: View {
                                 .foregroundColor(.green)
                         }
                         .buttonStyle(.bordered)
+                        .disabled(store.isRecoveryOperationActive)
                     }
                 }
             }

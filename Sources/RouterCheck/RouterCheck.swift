@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "Hücre Kurtarma devam ediyor"
-            alert.informativeText = "Yönlendirici yarım kalmış bir ağ yapılandırmasında kalmasın diye işlem sürerken uygulamadan çıkılamaz. Önce işlemi iptal edip temizliğin tamamlanmasını bekleyin."
+            alert.informativeText = "Yönlendirici yarım kalmış bir ağ yapılandırmasında kalmasın diye işlem sürerken uygulamadan çıkılamaz. Lütfen işlemin tamamlanmasını bekleyin; hücre kurtarma sürüyorsa önce iptal edin."
             alert.addButton(withTitle: "Tamam")
             alert.runModal()
             return .terminateCancel

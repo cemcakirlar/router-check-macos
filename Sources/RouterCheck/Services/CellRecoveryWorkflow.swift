@@ -32,7 +32,21 @@ public protocol RecoveryRouterClient: Sendable {
     func fetchRouterData(commands: [String]) async throws -> RouterData
 }
 
-extension ZTEClient: RecoveryRouterClient {}
+public protocol RouterClient: RecoveryRouterClient {
+    func fetchRouterData() async throws -> RouterData
+    func login(password: String) async throws
+    func logout() async throws
+    func updateHost(_ newHost: String) async
+    func resetSession() async
+}
+
+extension RouterClient {
+    public func fetchRouterData() async throws -> RouterData {
+        try await fetchRouterData(commands: ZTEClient.standardCommands)
+    }
+}
+
+extension ZTEClient: RouterClient {}
 
 public struct RecoveryClock: Sendable {
     public let sleep: @Sendable (UInt64) async throws -> Void
@@ -142,27 +156,32 @@ public final class CellRecoveryWorkflow {
                 try await clock.sleep(1_000_000_000)
                 try checkAbort()
                 let data = try? await client.fetchRouterData(commands: ["ppp_status"])
+                try checkAbort()
                 report(.verifyingDisconnect, 0.2, "Bağlantının kesildiği doğrulanıyor (\(attempt)/20)...")
                 if data?.isPppDisconnected == true {
                     disconnected = true
                     break
                 }
             }
+            try checkAbort()
             guard disconnected else {
                 throw ZTEError.routerCommandFailed("Bağlantı kesme zaman aşımına uğradı")
             }
 
+            try checkAbort()
             report(.switchingTo3G, 0.35, "Taşıyıcı 3G (Only_WCDMA) moduna alınıyor...")
             bearerChanged = true
             try await client.setBearerPreference(Self.bearer3G)
             try checkAbort()
             try await clock.sleep(2_000_000_000)
+            try checkAbort()
 
             report(.verifying3G, 0.5, "3G şebekesine kayıt bekleniyor...")
             var registered3G = false
             for attempt in 1...20 {
                 try checkAbort()
                 let data = try? await client.fetchRouterData(commands: ["network_type"])
+                try checkAbort()
                 let network = (data?.network_type ?? "").lowercased()
                 report(.verifying3G, 0.5, "3G şebekesine kayıt bekleniyor (\(attempt)/20) [\(data?.network_type ?? "Yok")]...")
                 if network.contains("wcdma") || network.contains("umts") || network.contains("hsdpa") ||
@@ -171,22 +190,27 @@ public final class CellRecoveryWorkflow {
                     break
                 }
                 try await clock.sleep(1_500_000_000)
+                try checkAbort()
             }
+            try checkAbort()
             guard registered3G else {
                 throw ZTEError.routerCommandFailed("3G şebekesine kayıt zaman aşımına uğradı")
             }
 
             report(.switchingToAuto, 0.65, "Taşıyıcı Otomatik (NETWORK_auto) moduna alınıyor...")
+            try checkAbort()
             try await client.setBearerPreference(Self.bearerAuto)
             bearerChanged = false
             try checkAbort()
             try await clock.sleep(2_000_000_000)
+            try checkAbort()
 
             report(.verifying4G, 0.8, "4G/LTE şebekesine kayıt bekleniyor...")
             var registered4G = false
             for attempt in 1...25 {
                 try checkAbort()
                 let data = try? await client.fetchRouterData(commands: ["network_type"])
+                try checkAbort()
                 let network = (data?.network_type ?? "").lowercased()
                 report(.verifying4G, 0.8, "4G/LTE şebekesine kayıt bekleniyor (\(attempt)/25) [\(data?.network_type ?? "Yok")]...")
                 if network.contains("lte") || network.contains("4g") || network.contains("5g") ||
@@ -195,28 +219,35 @@ public final class CellRecoveryWorkflow {
                     break
                 }
                 try await clock.sleep(1_500_000_000)
+                try checkAbort()
             }
+            try checkAbort()
             guard registered4G else {
                 throw ZTEError.routerCommandFailed("4G/LTE şebekesine kayıt zaman aşımına uğradı")
             }
 
             report(.connecting, 0.9, "İnternet bağlantısı yeniden kuruluyor...")
+            try checkAbort()
             try await client.connectNetwork()
             try checkAbort()
             try await clock.sleep(1_500_000_000)
+            try checkAbort()
 
             report(.verifyingConnect, 0.95, "İnternet bağlantısı doğrulanıyor...")
             var connected = false
             for attempt in 1...20 {
                 try checkAbort()
                 let data = try? await client.fetchRouterData(commands: ["ppp_status"])
+                try checkAbort()
                 report(.verifyingConnect, 0.95, "İnternet bağlantısı doğrulanıyor (\(attempt)/20)...")
                 if data?.isPppConnected == true {
                     connected = true
                     break
                 }
                 try await clock.sleep(1_000_000_000)
+                try checkAbort()
             }
+            try checkAbort()
             guard connected else {
                 throw ZTEError.routerCommandFailed("İnternet bağlantısı kurulamadı")
             }
