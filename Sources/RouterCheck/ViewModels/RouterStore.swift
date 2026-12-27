@@ -1,6 +1,80 @@
 import SwiftUI
 import Observation
 
+public enum ActionFeedback: Equatable, Sendable {
+    case success(String)
+    case error(String)
+
+    public var message: String {
+        switch self {
+        case .success(let message), .error(let message):
+            return message
+        }
+    }
+
+    public var isError: Bool {
+        if case .error = self {
+            return true
+        }
+        return false
+    }
+}
+
+public enum RouterAction: Equatable, Sendable {
+    case login
+    case logout
+    case pppDisconnect
+    case pppConnect
+    case bearer(String)
+}
+
+public enum ConfirmationSource: Equatable, Sendable {
+    case mainWindow
+    case popover
+}
+
+public enum PendingAction: Equatable, Sendable {
+    case disconnectPPP
+    case startCellRecovery
+
+    public var title: String {
+        switch self {
+        case .disconnectPPP:
+            return "PPP bağlantısını kes?"
+        case .startCellRecovery:
+            return "Hücre kurtarma başlatılsın mı?"
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .disconnectPPP:
+            return "İnternet bağlantısı kesilecek; bağlı cihazlar çevrimdışı kalacak."
+        case .startCellRecovery:
+            return "İnternet bağlantısı geçici olarak kesilecek, router 3G'ye alınıp yeniden 4G/5G'ye bağlanacak."
+        }
+    }
+
+    public var confirmButtonTitle: String {
+        switch self {
+        case .disconnectPPP:
+            return "Bağlantıyı Kes"
+        case .startCellRecovery:
+            return "Başlat"
+        }
+    }
+}
+
+public struct PendingConfirmation: Equatable, Sendable {
+    public let action: PendingAction
+    public let source: ConfirmationSource
+
+    public init(action: PendingAction, source: ConfirmationSource) {
+        self.action = action
+        self.source = source
+    }
+}
+
 public enum ConnectionStatus: Equatable, Sendable {
     case offline
     case connecting
@@ -40,6 +114,16 @@ public final class RouterStore {
     public var errorMessage: String?
     /// Latest config load/save warning or error shown in the UI. Cleared after a successful save or dismissal.
     public var configErrorMessage: String?
+    /// Visible result of the latest manual action, independent of `status`.
+    public private(set) var actionFeedback: ActionFeedback?
+    /// Action currently awaiting a network command; blocks duplicate/overlapping actions.
+    public private(set) var activeAction: RouterAction?
+    /// Destructive action waiting for explicit user confirmation.
+    public private(set) var pendingConfirmation: PendingConfirmation?
+
+    public var isActionInFlight: Bool {
+        activeAction != nil
+    }
 
     // Sparklines history (max 50 items)
     public var rsrpHistory: [Double] = []
@@ -156,7 +240,7 @@ public final class RouterStore {
     // MARK: - Polling Management
 
     public func startPolling() {
-        guard !isRecoveryOperationActive else { return }
+        guard !isRecoveryOperationActive, activeAction == nil else { return }
         stopPolling()
         autoRefresh = true
         pollingTask = Task { [weak self] in
@@ -198,7 +282,7 @@ public final class RouterStore {
     // MARK: - Refresh & Telemetry Fetching
 
     public func refresh() async {
-        guard !isRecoveryOperationActive else { return }
+        guard !isRecoveryOperationActive, activeAction == nil else { return }
         await performTrackedRefresh()
     }
 
@@ -284,12 +368,76 @@ public final class RouterStore {
         }
     }
 
+    // MARK: - Action State and Confirmation
+
+    private func beginAction(_ action: RouterAction) -> Bool {
+        guard !isRecoveryOperationActive, activeAction == nil else { return false }
+        pendingConfirmation = nil
+        actionFeedback = nil
+        activeAction = action
+        return true
+    }
+
+    public func requestDisconnectPPP(source: ConfirmationSource = .mainWindow) {
+        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return }
+        pendingConfirmation = PendingConfirmation(action: .disconnectPPP, source: source)
+    }
+
+    public func requestStartCellRecovery(source: ConfirmationSource = .mainWindow) {
+        guard canStartRecovery, !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return }
+        pendingConfirmation = PendingConfirmation(action: .startCellRecovery, source: source)
+    }
+
+    public func cancelPendingConfirmation() {
+        pendingConfirmation = nil
+    }
+
+    public func confirmPendingConfirmation() async {
+        guard let pending = pendingConfirmation else { return }
+        await performConfirmedAction(pending)
+    }
+
+    public func performConfirmedAction(_ pending: PendingConfirmation) async {
+        if pendingConfirmation == pending {
+            pendingConfirmation = nil
+        }
+        switch pending.action {
+        case .disconnectPPP:
+            await disconnectPPP()
+        case .startCellRecovery:
+            await startCellRecovery()
+        }
+    }
+
+    public func clearActionFeedback() {
+        actionFeedback = nil
+    }
+
+    private static func actionErrorMessage(for error: Error, fallback: String) -> String {
+        guard let zteError = error as? ZTEError else {
+            return fallback
+        }
+        switch zteError {
+        case .wrongPassword:
+            return "Hatalı şifre. Lütfen router şifresini kontrol edin."
+        case .invalidHost, .invalidURL:
+            return "Router adresi geçersiz. Lütfen ayarları kontrol edin."
+        case .notLoggedIn, .sessionNotEstablished:
+            return "Router oturumu kurulamadı. Lütfen tekrar deneyin."
+        case .networkError:
+            return "Router'a ulaşılamadı. Lütfen bağlantıyı kontrol edip tekrar deneyin."
+        case .loginFailed, .routerCommandFailed, .httpError, .decodingError:
+            return fallback
+        }
+    }
+
     // MARK: - Authentication Actions
 
     public func login() async {
-        guard !isRecoveryOperationActive else { return }
+        guard beginAction(.login) else { return }
         if let task = inFlightLoginTask {
             await task.value
+            activeAction = nil
             return
         }
         status = .loggingIn
@@ -304,18 +452,27 @@ public final class RouterStore {
     private func performLogin() async {
         defer {
             inFlightLoginTask = nil
+            activeAction = nil
         }
         do {
             try await client.login(password: config.router_password)
-            await refresh()
+            if !isRecoveryOperationActive {
+                await performTrackedRefresh()
+                actionFeedback = .success("Giriş yapıldı.")
+            }
         } catch {
-            status = .error(error.localizedDescription)
-            errorMessage = error.localizedDescription
+            let message = Self.actionErrorMessage(for: error, fallback: "Giriş yapılamadı. Lütfen tekrar deneyin.")
+            status = .error(message)
+            errorMessage = message
+            actionFeedback = .error(message)
         }
     }
 
     public func logout() async {
-        guard !isRecoveryOperationActive else { return }
+        guard beginAction(.logout) else { return }
+        defer {
+            activeAction = nil
+        }
         do {
             try await client.logout()
             self.routerData = nil
@@ -325,40 +482,53 @@ public final class RouterStore {
             self.dlHistory.removeAll()
             self.ulHistory.removeAll()
             self.lastUpdate = nil
+            actionFeedback = .success("Çıkış yapıldı.")
         } catch {
-            errorMessage = error.localizedDescription
+            actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
         }
     }
 
     // MARK: - Network Control Actions
 
     public func disconnectPPP() async {
-        guard !isRecoveryOperationActive else { return }
+        guard beginAction(.pppDisconnect) else { return }
+        defer {
+            activeAction = nil
+        }
         do {
             try await client.disconnectNetwork()
-            await refresh()
+            await performTrackedRefresh()
+            actionFeedback = .success("PPP bağlantısı kesildi.")
         } catch {
-            errorMessage = error.localizedDescription
+            actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "PPP bağlantısı kesilemedi. Lütfen tekrar deneyin."))
         }
     }
 
     public func connectPPP() async {
-        guard !isRecoveryOperationActive else { return }
+        guard beginAction(.pppConnect) else { return }
+        defer {
+            activeAction = nil
+        }
         do {
             try await client.connectNetwork()
-            await refresh()
+            await performTrackedRefresh()
+            actionFeedback = .success("PPP bağlantısı kuruldu.")
         } catch {
-            errorMessage = error.localizedDescription
+            actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "PPP bağlantısı kurulamadı. Lütfen tekrar deneyin."))
         }
     }
 
     public func setBearerPreference(_ preference: String) async {
-        guard !isRecoveryOperationActive else { return }
+        guard beginAction(.bearer(preference)) else { return }
+        defer {
+            activeAction = nil
+        }
         do {
             try await client.setBearerPreference(preference)
-            await refresh()
+            await performTrackedRefresh()
+            actionFeedback = .success("Taşıyıcı modu güncellendi.")
         } catch {
-            errorMessage = error.localizedDescription
+            actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Taşıyıcı modu değiştirilemedi. Lütfen tekrar deneyin."))
         }
     }
 
@@ -366,6 +536,11 @@ public final class RouterStore {
 
     public func startCellRecovery() async {
         guard canStartRecovery else { return }
+        if let activeAction, activeAction != .login {
+            return
+        }
+        pendingConfirmation = nil
+        actionFeedback = nil
         abortRecoveryRequested = false
         recoveryCleanupError = nil
         recoveryStep = .disconnecting
@@ -427,7 +602,7 @@ public final class RouterStore {
     }
 
     public func retryRecoveryCleanup() async {
-        guard recoveryStep == .cleanupFailed, !isRecoveryCleanupRetrying else { return }
+        guard recoveryStep == .cleanupFailed, !isRecoveryCleanupRetrying, activeAction == nil else { return }
         isRecoveryCleanupRetrying = true
         recoveryMessage = "Bağlantı geri yükleniyor..."
 
@@ -517,7 +692,7 @@ public final class RouterStore {
         mainWindowOnStartup: String,
         themeMode: String
     ) -> Bool {
-        guard !isRecoveryOperationActive else { return false }
+        guard !isRecoveryOperationActive, activeAction == nil, pendingConfirmation == nil else { return false }
         let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitizedInterval = AppConfig.sanitizedRefreshIntervalMinutes(intervalMinutes)
         let hostChanged = (config.router_ip != trimmedIp)

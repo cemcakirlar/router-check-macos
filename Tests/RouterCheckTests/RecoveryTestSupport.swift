@@ -107,6 +107,7 @@ actor MockRouterClient: RouterClient {
     private(set) var events: [String] = []
 
     private var disconnectError: StubRouterError?
+    private var disconnectZTEError: ZTEError?
     private var connectError: StubRouterError?
     private var connectFailuresRemaining = 0
     private var bearerErrors: [String: StubRouterError] = [:]
@@ -135,6 +136,10 @@ actor MockRouterClient: RouterClient {
 
     func setDisconnectError(_ message: String?) {
         disconnectError = message.map(StubRouterError.init(message:))
+    }
+
+    func setDisconnectZTEError(_ error: ZTEError?) {
+        disconnectZTEError = error
     }
 
     func setConnectFailures(_ count: Int, message: String = "mock connect failure") {
@@ -173,6 +178,9 @@ actor MockRouterClient: RouterClient {
 
     func disconnectNetwork() async throws {
         await record("disconnect")
+        if let disconnectZTEError {
+            throw disconnectZTEError
+        }
         if let disconnectError {
             throw disconnectError
         }

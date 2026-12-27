@@ -70,7 +70,7 @@ public struct MenuBarPopoverView: View {
                 .padding(6)
                 .background(Color.primary.opacity(0.06))
                 .clipShape(Circle())
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight)
                 .help("Anlık veriyi yenile")
             }
 
@@ -104,6 +104,32 @@ public struct MenuBarPopoverView: View {
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(recoveryBannerColor.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            if let feedback = store.actionFeedback {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(
+                            feedback.isError
+                                ? Color(red: 0.96, green: 0.26, blue: 0.35)
+                                : Color(red: 0.18, green: 0.84, blue: 0.45)
+                        )
+                    Text(feedback.message)
+                        .font(.caption2)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button("Kapat") {
+                        store.clearActionFeedback()
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background((feedback.isError ? Color.red : Color.green).opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
@@ -243,11 +269,11 @@ public struct MenuBarPopoverView: View {
                 Text("·").foregroundStyle(.secondary)
 
                 Button(store.isRecovering ? "Kurtarılıyor..." : "⚡ Hücreyi Kurtar") {
-                    Task { await store.startCellRecovery() }
+                    store.requestStartCellRecovery(source: .popover)
                 }
                 .buttonStyle(.link)
                 .font(.caption)
-                .disabled(!store.canStartRecovery)
+                .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil)
 
                 Spacer()
 
@@ -262,6 +288,27 @@ public struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 360)
         .preferredColorScheme(store.colorScheme)
+        .alert(
+            store.pendingConfirmation?.action.title ?? "",
+            isPresented: Binding(
+                get: { store.pendingConfirmation?.source == .popover },
+                set: { isPresented in
+                    if !isPresented {
+                        store.cancelPendingConfirmation()
+                    }
+                }
+            )
+        ) {
+            Button(store.pendingConfirmation?.action.confirmButtonTitle ?? "Onayla", role: .destructive) {
+                guard let pending = store.pendingConfirmation else { return }
+                Task { await store.performConfirmedAction(pending) }
+            }
+            Button("Vazgeç", role: .cancel) {
+                store.cancelPendingConfirmation()
+            }
+        } message: {
+            Text(store.pendingConfirmation?.action.message ?? "")
+        }
     }
 
     private var recoveryBannerColor: Color {

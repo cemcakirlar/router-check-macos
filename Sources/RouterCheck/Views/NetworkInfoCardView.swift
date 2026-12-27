@@ -55,14 +55,14 @@ public struct NetworkInfoCardView: View {
                 VStack(alignment: .trailing, spacing: 4) {
                     if data?.isPppConnected == true {
                         Button {
-                            Task { await store.disconnectPPP() }
+                            store.requestDisconnectPPP(source: .mainWindow)
                         } label: {
                             Label("PPP Bağlantısını Kes", systemImage: "bolt.slash.fill")
                                 .font(.caption)
                                 .foregroundColor(.red)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(store.isRecoveryOperationActive)
+                        .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.pendingConfirmation != nil)
                     } else {
                         Button {
                             Task { await store.connectPPP() }
@@ -72,7 +72,7 @@ public struct NetworkInfoCardView: View {
                                 .foregroundColor(.green)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(store.isRecoveryOperationActive)
+                        .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.pendingConfirmation != nil)
                     }
                 }
             }

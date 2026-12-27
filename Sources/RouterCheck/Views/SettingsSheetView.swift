@@ -16,6 +16,16 @@ public struct SettingsSheetView: View {
         self.store = store
     }
 
+    private var settingsSaveBlockedReason: String? {
+        if store.isRecoveryOperationActive {
+            return "Kurtarma veya bağlantı geri yükleme sürerken ayarlar kaydedilemez."
+        }
+        if store.isActionInFlight || store.pendingConfirmation != nil {
+            return "İşlem sürerken ayarlar kaydedilemez."
+        }
+        return nil
+    }
+
     public var body: some View {
         VStack(spacing: 18) {
             HStack {
@@ -122,8 +132,8 @@ public struct SettingsSheetView: View {
 
                 Spacer()
 
-                if store.isRecoveryOperationActive {
-                    Text("Kurtarma veya bağlantı geri yükleme sürerken ayarlar kaydedilemez.")
+                if let blockedReason = settingsSaveBlockedReason {
+                    Text(blockedReason)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
@@ -143,13 +153,13 @@ public struct SettingsSheetView: View {
                         saveErrorMessage = nil
                         dismiss()
                     } else {
-                        saveErrorMessage = store.configErrorMessage ?? "Kaydetme engellendi."
+                        saveErrorMessage = store.configErrorMessage ?? settingsSaveBlockedReason ?? "Kaydetme engellendi."
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(store.isRecoveryOperationActive)
-                .help(store.isRecoveryOperationActive ? "Kurtarma veya bağlantı geri yükleme sürerken ayarlar kaydedilemez." : "Ayarları kaydet")
+                .disabled(settingsSaveBlockedReason != nil)
+                .help(settingsSaveBlockedReason ?? "Ayarları kaydet")
             }
         }
         .padding(20)
