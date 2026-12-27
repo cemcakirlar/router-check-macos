@@ -18,7 +18,7 @@ Main capabilities implemented in the codebase:
 
 - The client targets ZTE `goform` endpoints (`goform_get_cmd_process`, `goform_set_cmd_process`) over plain HTTP and logs in with `LOGIN_MULTI_USER` as user `admin`, using a Base64-encoded password. Cookies are handled with a shared `HTTPCookieStorage`.
 - `ZTEClient.standardCommands` defines the telemetry command list actually requested. There is no per-router-model branching in the client.
-- The README names ZTE MF286R, MC801A, and MU5001 as examples. A code comment in `RouterStore` notes that an empty `network_provider` (observed on MF286R) triggers a re-login and refetch.
+- The README names ZTE MF286R, MC801A, and MU5001 as examples. A code comment in `RouterStore` notes an empty `network_provider` as an example case on MF286R that triggers a re-login and refetch.
 - Other router vendors and unverified ZTE models are not supported by the current code. Do not claim compatibility beyond what the client code or tests demonstrate.
 - This repository contains only this native macOS app. Do not mix changes from unrelated apps or repositories into a work item.
 
@@ -26,7 +26,7 @@ Main capabilities implemented in the codebase:
 
 - **Language and toolchain:** Swift 6 (`swift-tools-version: 6.0`), macOS 14.0+ deployment target, Swift Package Manager executable target. No Xcode project file is used.
 - **Frameworks:** SwiftUI, Observation (`@Observable`), AppKit (app delegate, window management, appearance, pasteboard), Foundation/`URLSession`, CryptoKit (MD5 for the ZTE `AD` token derivation). No third-party dependencies are declared in `Package.swift`.
-- **Build requirements:** macOS 14+, Xcode Command Line Tools or Swift 6+ toolchain. Scripts are bash and require `make`, `git`, `swift`, `codesign`, `ditto`, and `shasum`. `gh` (GitHub CLI) is optional and only needed to publish GitHub Releases and to open or manage pull requests.
+- **Build requirements:** macOS 14+, Xcode Command Line Tools or Swift 6+ toolchain. Scripts are bash and use `make`, `git`, `swift`, `codesign`, `ditto`, `shasum`, `xattr`, `open`, `pgrep`, `killall`, and `log` (unified logging), plus `lsregister` from CoreServices for install registration. `gh` (GitHub CLI) is optional and only needed to publish GitHub Releases and to open or manage pull requests.
 - **Automated checks:** none exist today. There is no test target, no lint/format configuration, and no CI workflow.
 
 ## 3. Repository Map
@@ -124,7 +124,7 @@ Direct commands:
 ### Language
 
 - Source comments, documentation, commit messages, and pull request text are in English.
-- User-facing UI strings are in Turkish, alongside standard technical abbreviations and units (for example RSRP, SINR, dBm, MIN/AVG/MAX, IP, LAN, DL/UL). Error messages shown to users (such as `ZTEError`, `ConnectionStatus`, and `RecoveryStep` titles) are also Turkish.
+- User-facing UI strings are predominantly Turkish, alongside standard technical abbreviations and units (for example RSRP, SINR, dBm, MIN/AVG/MAX, IP, LAN, DL/UL). Error messages shown to users (such as `ZTEError`, `ConnectionStatus`, and `RecoveryStep` titles) are also Turkish. Existing exceptions in the code: `HeaderView` displays the English tagline "Live Diagnostic Dashboard", and `SignalGrade` defines the English grade labels "Excellent", "Good", "Fair", and "Poor" that appear in `SignalCardView` and `MenuBarPopoverView`. Leave these existing English strings untouched in unrelated tasks.
 - `README.md` is currently Turkish legacy documentation. Do not rewrite it unless the work item explicitly asks; new or edited docs files must be written in English. Do not mix languages within a file you touch. If existing files do not follow the rule, note in the PR that they are existing files left untouched for a separate task.
 
 ### Swift and SwiftUI style
@@ -165,7 +165,7 @@ Direct commands:
 
 ### Local-network scope
 
-- `ZTEClient` communicates only with the user-configured host via plain HTTP (`http://<host>/goform...`) on the local network, with 5-second request/resource timeouts and an in-memory/shared cookie jar. Keep this scope; do not scan or probe other machines, contact cloud services, or add router-side endpoints beyond what is needed for the task.
+- `ZTEClient` communicates only with the user-configured host via plain HTTP (`http://<host>/goform...`) on the local network, with 5-second request/resource timeouts and a shared `HTTPCookieStorage` cookie jar. Keep this scope; do not scan or probe other machines, contact cloud services, or add router-side endpoints beyond what is needed for the task.
 - Login sends the password Base64-encoded in a form POST to the router (`LOGIN_MULTI_USER`, user `admin`). That is protocol encoding, not encryption or a secret-storage mechanism. MD5 is used only to derive the ZTE `AD` token from router-provided values; do not reuse it for credential storage.
 - The router host string is interpolated directly into request URLs (`http://\(host)/goform...`); `updateHost` only trims whitespace and resets the session when the value changes. If you touch host handling, keep URL construction validated and avoid unintended scheme/path injection.
 
