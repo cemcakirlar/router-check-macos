@@ -70,6 +70,7 @@ public final class RouterStore {
 
     private let client: any RouterClient
     private let recoveryClock: RecoveryClock
+    private let persistConfig: (AppConfig) -> Void
     private var pollingTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
     private var inFlightLoginTask: Task<Void, Never>?
@@ -118,6 +119,7 @@ public final class RouterStore {
         self.isWindowVisible = (loadedConfig.main_window_on_startup != "hidden")
         self.client = ZTEClient(host: loadedConfig.router_ip)
         self.recoveryClock = recoveryClock
+        self.persistConfig = { $0.save() }
 
         WindowManager.shared.store = self
 
@@ -131,13 +133,15 @@ public final class RouterStore {
     init(
         config: AppConfig,
         client: any RouterClient,
-        recoveryClock: RecoveryClock = .live
+        recoveryClock: RecoveryClock = .live,
+        persistConfig: @escaping (AppConfig) -> Void = { $0.save() }
     ) {
         self.config = config
         self.autoRefresh = false
         self.isWindowVisible = true
         self.client = client
         self.recoveryClock = recoveryClock
+        self.persistConfig = persistConfig
     }
 
     // MARK: - Polling Management
@@ -503,6 +507,7 @@ public final class RouterStore {
         mainWindowOnStartup: String,
         themeMode: String
     ) {
+        guard !isRecoveryOperationActive else { return }
         let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         let hostChanged = (config.router_ip != trimmedIp)
         let intervalChanged = (config.auto_refresh_interval != max(intervalMinutes, 1))
@@ -513,7 +518,7 @@ public final class RouterStore {
         config.auto_refresh_on_startup = autoRefreshOnStartup
         config.main_window_on_startup = mainWindowOnStartup
         config.theme_mode = themeMode
-        config.save()
+        persistConfig(config)
 
         Self.applyThemeMode(themeMode)
 

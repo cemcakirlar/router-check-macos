@@ -5,14 +5,20 @@ import XCTest
 final class RecoveryStoreTests: XCTestCase {
     private func makeStore(
         client: MockRouterClient,
-        clock: TestRecoveryClock = TestRecoveryClock()
+        clock: TestRecoveryClock = TestRecoveryClock(),
+        persistConfig: @escaping (AppConfig) -> Void = { _ in }
     ) -> RouterStore {
         let config = AppConfig(
             auto_refresh_on_startup: false,
             main_window_on_startup: "visible",
             theme_mode: "system"
         )
-        let store = RouterStore(config: config, client: client, recoveryClock: clock.clock)
+        let store = RouterStore(
+            config: config,
+            client: client,
+            recoveryClock: clock.clock,
+            persistConfig: persistConfig
+        )
         store.status = .connected
         return store
     }
@@ -195,6 +201,169 @@ final class RecoveryStoreTests: XCTestCase {
         )
         XCTAssertTrue(store.recoveryMessage.contains("Bağlantı hâlâ geri yüklenemedi"))
         XCTAssertNotNil(store.recoveryCleanupError)
+    }
+
+    func testSettingsSaveDuringActiveRecoveryIsBlocked() async {
+        let client = MockRouterClient()
+        let gate = AsyncGate()
+        let started = AsyncSignal()
+        await client.setGate(gate, for: "disconnect")
+        await client.setSignal(started, for: "disconnect")
+        let saveCount = LockedCounter()
+        let store = makeStore(client: client, persistConfig: { _ in saveCount.increment() })
+        let initialConfig = store.config
+
+        let recoveryTask = Task { await store.startCellRecovery() }
+        await started.wait()
+        XCTAssertTrue(store.isRecoveryOperationActive)
+        XCTAssertTrue(
+            RecoveryTerminationGuard.shouldBlockTermination(isRecoveryActive: store.isRecoveryOperationActive)
+        )
+
+        store.updateConfig(
+            ip: "10.0.0.99",
+            password: "",
+            intervalMinutes: 5,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(store.config, initialConfig)
+        XCTAssertEqual(saveCount.value, 0)
+        let eventsDuringRecovery = await client.recordedEvents()
+        XCTAssertFalse(eventsDuringRecovery.contains("updateHost"))
+        XCTAssertFalse(eventsDuringRecovery.contains("resetSession"))
+        XCTAssertTrue(store.isRecoveryOperationActive)
+        XCTAssertTrue(
+            RecoveryTerminationGuard.shouldBlockTermination(isRecoveryActive: store.isRecoveryOperationActive)
+        )
+
+        await gate.open()
+        await recoveryTask.value
+
+        XCTAssertEqual(store.config, initialConfig)
+        XCTAssertEqual(saveCount.value, 0)
+        XCTAssertFalse(store.isRecoveryOperationActive)
+
+        store.updateConfig(
+            ip: "10.0.0.99",
+            password: "",
+            intervalMinutes: 5,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(store.config.router_ip, "10.0.0.99")
+        XCTAssertEqual(store.config.auto_refresh_interval, 5)
+        XCTAssertEqual(store.config.main_window_on_startup, "hidden")
+        XCTAssertEqual(store.config.theme_mode, "dark")
+        XCTAssertEqual(saveCount.value, 1)
+        let eventsAfterSave = await client.recordedEvents()
+        XCTAssertTrue(eventsAfterSave.contains("updateHost"))
+        XCTAssertTrue(eventsAfterSave.contains("resetSession"))
+    }
+
+    func testSettingsSaveDuringCleanupRetryIsBlockedAndAllowedAfterCleanupFailure() async {
+        let client = MockRouterClient()
+        await client.setBearerFailure("3g switch failed", for: "Only_WCDMA", times: 1)
+        await client.setBearerFailure("auto restore failed", for: "NETWORK_auto", times: 1)
+        let saveCount = LockedCounter()
+        let store = makeStore(client: client, persistConfig: { _ in saveCount.increment() })
+
+        await store.startCellRecovery()
+
+        XCTAssertEqual(store.recoveryStep, .cleanupFailed)
+        XCTAssertFalse(store.isRecoveryOperationActive)
+        XCTAssertFalse(
+            RecoveryTerminationGuard.shouldBlockTermination(isRecoveryActive: store.isRecoveryOperationActive)
+        )
+
+        // Settings save is still allowed after cleanupFailed without an active retry.
+        store.updateConfig(
+            ip: "10.0.0.99",
+            password: "",
+            intervalMinutes: 2,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "visible",
+            themeMode: "dark"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        XCTAssertEqual(store.config.router_ip, "10.0.0.99")
+        XCTAssertEqual(store.config.auto_refresh_interval, 2)
+        XCTAssertEqual(store.config.theme_mode, "dark")
+        XCTAssertEqual(saveCount.value, 1)
+
+        let retryGate = AsyncGate()
+        let retryStarted = AsyncSignal()
+        await client.setGate(retryGate, for: "bearer:NETWORK_auto")
+        await client.setSignal(retryStarted, for: "bearer:NETWORK_auto")
+
+        let retryTask = Task { await store.retryRecoveryCleanup() }
+        await retryStarted.wait()
+        XCTAssertTrue(store.isRecoveryCleanupRetrying)
+        XCTAssertTrue(store.isRecoveryOperationActive)
+        XCTAssertTrue(
+            RecoveryTerminationGuard.shouldBlockTermination(isRecoveryActive: store.isRecoveryOperationActive)
+        )
+
+        let eventsBeforeBlockedSave = await client.recordedEvents()
+        store.updateConfig(
+            ip: "10.0.0.100",
+            password: "",
+            intervalMinutes: 7,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "light"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(store.config.router_ip, "10.0.0.99")
+        XCTAssertEqual(store.config.auto_refresh_interval, 2)
+        XCTAssertEqual(store.config.theme_mode, "dark")
+        XCTAssertEqual(saveCount.value, 1)
+        let eventsAfterBlockedSave = await client.recordedEvents()
+        XCTAssertEqual(eventsAfterBlockedSave, eventsBeforeBlockedSave)
+
+        await retryGate.open()
+        await retryTask.value
+
+        XCTAssertEqual(store.recoveryStep, .completed)
+        XCTAssertFalse(store.isRecoveryOperationActive)
+        XCTAssertFalse(
+            RecoveryTerminationGuard.shouldBlockTermination(isRecoveryActive: store.isRecoveryOperationActive)
+        )
+
+        store.updateConfig(
+            ip: "10.0.0.100",
+            password: "",
+            intervalMinutes: 7,
+            autoRefreshOnStartup: false,
+            mainWindowOnStartup: "hidden",
+            themeMode: "light"
+        )
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(store.config.router_ip, "10.0.0.100")
+        XCTAssertEqual(store.config.auto_refresh_interval, 7)
+        XCTAssertEqual(store.config.theme_mode, "light")
+        XCTAssertEqual(saveCount.value, 2)
+        let eventsAfterFinalSave = await client.recordedEvents()
+        XCTAssertEqual(eventsAfterFinalSave.filter { $0 == "updateHost" }.count, 2)
+        XCTAssertEqual(eventsAfterFinalSave.filter { $0 == "resetSession" }.count, 2)
     }
 
     func testFailedRecoveryWithSuccessfulCleanupIsTerminalAndAllowsQuit() async {
