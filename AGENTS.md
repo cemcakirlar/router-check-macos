@@ -38,7 +38,7 @@ Main capabilities implemented in the codebase:
 ├── VERSION                        # Current SemVer version string (source of truth for builds)
 ├── BUILD_NUMBER                   # Current integer build number
 ├── CHANGELOG.md                   # Keep a Changelog / SemVer history, updated by the release script
-├── README.md                      # User-facing Turkish documentation (legacy language; see Conventions)
+├── README.md                      # English user-facing documentation
 ├── LICENSE                        # MIT License
 ├── Resources/
 │   └── AppIcon.icns               # App icon copied into the generated .app bundle
@@ -125,7 +125,7 @@ Direct commands:
 
 - Source comments, documentation, commit messages, and pull request text are in English.
 - User-facing UI strings are predominantly Turkish, alongside standard technical abbreviations and units (for example RSRP, SINR, dBm, MIN/AVG/MAX, IP, LAN, DL/UL). Error messages shown to users (such as `ZTEError`, `ConnectionStatus`, and `RecoveryStep` titles) are also Turkish. Existing exceptions in the code: `HeaderView` displays the English tagline "Live Diagnostic Dashboard", and `SignalGrade` defines the English grade labels "Excellent", "Good", "Fair", and "Poor" that appear in `SignalCardView` and `MenuBarPopoverView`. Leave these existing English strings untouched in unrelated tasks.
-- `README.md` is currently Turkish legacy documentation. Do not rewrite it unless the work item explicitly asks; new or edited docs files must be written in English. Do not mix languages within a file you touch. If existing files do not follow the rule, note in the PR that they are existing files left untouched for a separate task.
+- All documentation (`README.md`, `AGENTS.md`, `CHANGELOG.md`, and any other docs) must be written in English only. Do not write Turkish or multilingual documentation unless the owner explicitly requests it in that work item. Do not mix languages within a file you touch. If an existing file does not follow the rule, note in the PR that it is an existing file left untouched for a separate task.
 
 ### Swift and SwiftUI style
 
@@ -251,7 +251,6 @@ Only verified facts from the repository:
 - **No Xcode project.** `swift build` only compiles the binary; the `.app` bundle and `Info.plist` are assembled by `scripts/build.sh`, and signing is ad-hoc with errors ignored via `|| true`. Gatekeeper warnings on first launch are expected; the README documents the `xattr -cr` workaround.
 - **ATS and sandbox posture:** generated `Info.plist` enables `NSAllowsArbitraryLoads` for plain-HTTP local router access, and there is no App Sandbox or entitlements file. Do not change either silently.
 - **Plaintext credential storage:** the router password lives in plaintext in `~/Library/Application Support/RouterCheck/config.json`; this is not Keychain-backed. Treat that file as secret and treat displayed telemetry (IMEI, MSISDN, IPs, MACs, cell ID) as private data.
-- **README mismatch:** `README.md` mentions polling presets in seconds (1s, 2s, 3s, 5s, 10s), while the code actually configures the interval in minutes with presets `1, 2, 5, 10, 15, 30` and range `1...1440` (with legacy millisecond migration). The README's router examples are examples only; there is no model-specific client code. Always verify behavior against source files rather than README alone.
 - **`make clean` is not clean-only:** `scripts/build.sh --clean` removes `.build/` and `build/` and then continues to build and bundle a Debug app.
 - **`make install` modifies the local machine:** it terminates any running `RouterCheck` process, removes and replaces `/Applications/Router Check.app` (or `~/Applications/Router Check.app`), clears quarantine attributes, and launches the app. `make package` writes `dist/` archives and `.build/staging`. Avoid both in routine PR checks.
 - **Release script force-pushes tags:** `scripts/release.sh` deletes and recreates a local tag if it exists and pushes it with `--force`; it also tolerates a failed release commit because the commit command ends with `|| true`. Release targets are owner/maintainer-only.

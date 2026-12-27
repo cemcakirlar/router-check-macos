@@ -1,113 +1,119 @@
 # 🚀 RouterCheck (Native macOS)
 
-ZTE mobil 4G/5G yönlendiricileri (MF286R, MC801A, MU5001 vb.) için %100 Swift ve SwiftUI ile yazılmış yerel (native) macOS yönetim ve teşhis uygulaması.
+A native macOS management and diagnostics app for ZTE mobile 4G/5G routers (MF286R, MC801A, MU5001, etc.), written entirely in Swift and SwiftUI.
 
 ---
 
-## ✨ Özellikler
+## ✨ Features
 
-- **%100 Yerel Swift & SwiftUI**: Electron, Node veya harici web wrapper'ları olmadan doğrudan macOS API'leri ile çalışır.
+- **100% Native Swift & SwiftUI**: Runs directly on macOS APIs without Electron, Node, or external web wrappers.
 - **Pure Swift ZTE Client (`ZTEClient`)**:
-  - `URLSession` tabanlı, otomatik çerez (cookie jar) yönetimi ve ZTE `goform` protokolü desteği.
-  - Base64 şifrelenmiş kimlik doğrulama (`LOGIN_MULTI_USER`) ve oturum doğrulaması.
-  - ATS (App Transport Security) yerel ağ desteği.
-- **Canlı Sinyal Göstergesi**:
-  - RSRP (dBm) ve SINR (dB) değerleri için derecelendirme (Mükemmel / İyi / Orta / Zayıf) ve görsel metreler.
-  - Minimum, Ortalama ve Maksimum istatistikleri.
-  - Hücre Kimliği (Cell ID - tek tıkla kopyalama) ve EARFCN gösterimi.
-- **Anlık Hızlar**:
-  - Canlı İndirme ve Yükleme hızları.
-  - Akıcı trend sparkline grafikleri.
-  - Toplam oturum veri aktarımı.
-- **Ağ & Cihaz Bilgileri**:
-  - WAN IP, LAN IP, Ağ Maskesi, DHCP durumu, WiFi MAC ve bağlı istemci sayısı.
-  - Anlık PPP durumu ve tek tıkla PPP bağlantısını kesme/bağlama.
-  - Aylık toplam veri, indirme, yükleme ve bağlantı süresi.
-  - Donanım ve yazılım sürümleri, IMEI, MSISDN ve okunmamış SMS sayısı.
-- **macOS Menu Bar (Menü Çubuğu) Desteği**:
-  - Menü çubuğunda canlı durum (örn. `4G | -85dBm | 18dB`).
-  - Hızlı menü: durumu durdurma/başlatma, manuel yenileme, ayarlar ve çıkış.
-- **Ayarlar Paneli**:
-  - Router IP/Host ve şifre yapılandırması.
-  - Ayarlanabilir otomatik yoklama aralığı (1s, 2s, 3s, 5s, 10s).
-  - Ayarların `~/Library/Application Support/RouterCheck/config.json` altında kalıcı olarak saklanması.
+  - `URLSession`-based, with automatic cookie management (shared `HTTPCookieStorage`) and ZTE `goform` protocol support.
+  - Base64-encoded authentication (`LOGIN_MULTI_USER`) and session verification.
+  - ATS (App Transport Security) configuration for plain-HTTP local-network router access.
+- **Live Signal Display**:
+  - Grading for RSRP (dBm) and SINR (dB) values (Excellent / Good / Fair / Poor) and visual meters.
+  - Minimum, Average, and Maximum statistics.
+  - Cell ID (with one-click copy) and EARFCN display.
+  - Live sparkline history (last 50 samples).
+- **Live Speeds**:
+  - Live download and upload speeds.
+  - Smooth trend sparkline charts.
+  - Total session data transfer.
+- **Network & Device Information**:
+  - WAN IP, LAN IP, netmask, DHCP status, WiFi MAC, and connected client count.
+  - Live PPP status with one-click PPP disconnect/connect.
+  - Monthly total data, download, upload, and connection duration.
+  - Hardware and software versions, IMEI, MSISDN, and unread SMS count.
+- **Cell Recovery**:
+  - Guided recovery workflow that disconnects PPP, switches to 3G (`Only_WCDMA`), returns to automatic mode (`NETWORK_auto`), and reconnects while showing progress and allowing cancellation.
+- **macOS Menu Bar Support**:
+  - Live status in the menu bar (for example, `🌐 4G   ⚡ 18.0 dB   📍 CID 123456`; missing SINR falls back to `-- dB` and missing Cell ID to `--`).
+  - Popover with a signal bar, key metrics, manual refresh, opening the main window, starting Cell Recovery, and quitting the app.
+- **Settings Panel**:
+  - Router IP/Host and password configuration.
+  - Adjustable automatic polling interval in minutes: range 1–1440 minutes with quick presets 1, 2, 5, 10, 15, and 30 minutes (legacy millisecond values are migrated automatically).
+  - Theme selection (System, Dark, Light), auto-refresh on startup toggle, and main-window visibility on startup toggle.
+  - Settings are persisted at `~/Library/Application Support/RouterCheck/config.json`.
 
 ---
 
-## 🛠️ Geliştirici ve Derleme Komutları
+## 🛠️ Developer and Build Commands
 
-### Gereksinimler
-- macOS 14.0+ (Sonoma, Sequoia veya üstü)
-- Xcode Command Line Tools veya Swift 6+
+### Requirements
+- macOS 14.0+ (Sonoma, Sequoia, or later)
+- Xcode Command Line Tools or Swift 6+
 
-### Kullanılabilir Komutlar (`Makefile`)
+### Available Commands (`Makefile`)
 
 ```bash
-# 1. Yardım menüsünü görüntüle
+# 1. Show the help menu
 make help
 
-# 2. Debug derleyip arka planda başlat
+# 2. Build in Debug mode and launch in the background
 make run
 
-# 3. Canlı terminal logları ile ön planda çalıştır
+# 3. Run in the foreground with live terminal logs
 make run-fg
 
-# 4. Çalışan uygulamayı sonlandır
+# 4. Terminate the running app
 make stop
 
-# 5. Debug veya Release derlemesi yap
+# 5. Build in Debug or Release mode
 make build      # Debug
 make release    # Release
-make app        # Release ve .app bundle (build/RouterCheck.app)
+make app        # Release and .app bundle (build/RouterCheck.app)
 
-# 6. Dağıtım paketi oluştur (.zip ve .sha256)
+# 6. Create a distribution package (.zip and .sha256)
 make package    # dist/Router-Check-v<version>-macOS.zip
 
-# 7. macOS /Applications dizinine kur
+# 7. Install into macOS /Applications
 make install
 
-# 8. Canlı macOS sistem loglarını dinle
+# 8. Stream live macOS system logs
 make logs
 
-# 9. Derleme önbelleğini ve çıktıları temizle
+# 9. Clean build cache and outputs
 make clean
 ```
 
-### Sürüm Yönetimi ve Yayınlama
+Note: `make clean` removes `.build/` and `build/` and then builds the Debug bundle again; there is no clean-only Make target.
 
-Semantic Versioning standartlarına uygun otomatik sürüm artırımı, Changelog güncellemesi ve GitHub Release oluşturma:
+### Version Management and Releasing
+
+Automatic version bumping following Semantic Versioning, Changelog updates, and GitHub Release creation:
 
 ```bash
-# Sürüm artırma simülasyonu (güvenli test)
+# Simulate a version bump (safe test)
 make release-dry-run
 
-# Patch sürümü yayınla (örn. 1.0.0 -> 1.0.1)
+# Release a patch version (e.g. 1.0.0 -> 1.0.1)
 make release-patch
 
-# Minor sürümü yayınla (örn. 1.0.0 -> 1.1.0)
+# Release a minor version (e.g. 1.0.0 -> 1.1.0)
 make release-minor
 
-# Major sürümü yayınla (örn. 1.0.0 -> 2.0.0)
+# Release a major version (e.g. 1.0.0 -> 2.0.0)
 make release-major
 
-# Belirli bir sürümü yayınla
+# Release a specific version
 make release-publish VERSION=1.2.0
 ```
 
 ---
 
-## 🍏 macOS Kurulum ve Gatekeeper Notu
+## 🍏 macOS Installation and Gatekeeper Note
 
-Uygulama Apple Developer ID sertifikası olmadan açık kaynak ad-hoc imzalandığı için macOS ilk açılışta *"Geliştirici doğrulanamadı"* uyarısı verebilir.
+Because this open-source app is ad-hoc signed without an Apple Developer ID certificate, macOS may show a "Developer cannot be verified" warning on first launch.
 
-Uygulamayı açmak için Terminal'de şu komutu çalıştırmanız yeterlidir:
+To open the app, run the following command in Terminal:
 ```bash
 xattr -cr "/Applications/Router Check.app"
 ```
-*Alternatif olarak: **Sistem Ayarları ➔ Gizlilik ve Güvenlik** altından **Yine de Aç** butonuna basabilirsiniz.*
+*Alternatively, go to **System Settings ➔ Privacy & Security** and click **Open Anyway**.*
 
 ---
 
-## 📄 Lisans
+## 📄 License
 
-Bu proje [MIT Lisansı](LICENSE) altında açık kaynak olarak lisanslanmıştır. Detaylar için [LICENSE](LICENSE) ve [CHANGELOG.md](CHANGELOG.md) dosyalarını inceleyebilirsiniz.
+This project is open source under the [MIT License](LICENSE). For details, see [LICENSE](LICENSE) and [CHANGELOG.md](CHANGELOG.md).
