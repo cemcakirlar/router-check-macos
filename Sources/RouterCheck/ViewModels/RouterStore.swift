@@ -148,6 +148,10 @@ public final class RouterStore {
         isReconfiguringAfterSettingsChange
     }
 
+    public var hasValidRouterHost: Bool {
+        (try? RouterHostValidator.normalize(config.router_ip)) != nil
+    }
+
     // Sparklines history (max 50 items)
     public var rsrpHistory: [Double] = []
     public var sinrHistory: [Double] = []
@@ -229,8 +233,9 @@ public final class RouterStore {
         let configStore = ConfigStore(passwordStore: KeychainPasswordStore())
         let loadResult = configStore.load()
         let loadedConfig = loadResult.config
+        let hasValidHost = loadResult.isRouterHostValid
         self.config = loadedConfig
-        self.autoRefresh = loadedConfig.auto_refresh_on_startup
+        self.autoRefresh = hasValidHost ? loadedConfig.auto_refresh_on_startup : false
         self.isWindowVisible = (loadedConfig.main_window_on_startup != "hidden")
         self.client = ZTEClient(host: loadedConfig.router_ip)
         self.recoveryClock = recoveryClock
@@ -243,7 +248,7 @@ public final class RouterStore {
 
         Self.applyThemeMode(loadedConfig.theme_mode)
 
-        if loadedConfig.auto_refresh_on_startup {
+        if hasValidHost && loadedConfig.auto_refresh_on_startup {
             startPolling()
         }
     }
@@ -267,7 +272,10 @@ public final class RouterStore {
     // MARK: - Polling Management
 
     public func startPolling() {
-        guard !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
+        guard hasValidRouterHost,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         let previousPolling = pollingTask
         previousPolling?.cancel()
         let previousRefresh = inFlightRefreshTask
@@ -345,7 +353,10 @@ public final class RouterStore {
     // MARK: - Refresh & Telemetry Fetching
 
     public func refresh() async {
-        guard !isRecoveryOperationActive, activeAction == nil, !isReconfiguringAfterSettingsChange else { return }
+        guard hasValidRouterHost,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              !isReconfiguringAfterSettingsChange else { return }
         await performTrackedRefresh()
     }
 
@@ -462,7 +473,8 @@ public final class RouterStore {
     // MARK: - Action State and Confirmation
 
     private func beginAction(_ action: RouterAction) -> Bool {
-        guard !isRecoveryOperationActive,
+        guard hasValidRouterHost,
+              !isRecoveryOperationActive,
               activeAction == nil,
               !isReconfiguringAfterSettingsChange else { return false }
         pendingConfirmation = nil
@@ -473,7 +485,8 @@ public final class RouterStore {
     }
 
     public func requestDisconnectPPP(source: ConfirmationSource = .mainWindow) {
-        guard !isRecoveryOperationActive,
+        guard hasValidRouterHost,
+              !isRecoveryOperationActive,
               activeAction == nil,
               pendingConfirmation == nil,
               !isReconfiguringAfterSettingsChange else { return }
@@ -481,7 +494,8 @@ public final class RouterStore {
     }
 
     public func requestStartCellRecovery(source: ConfirmationSource = .mainWindow) {
-        guard canStartRecovery,
+        guard hasValidRouterHost,
+              canStartRecovery,
               !isRecoveryOperationActive,
               activeAction == nil,
               pendingConfirmation == nil,
@@ -687,7 +701,7 @@ public final class RouterStore {
     // MARK: - Cell Recovery Workflow
 
     public func startCellRecovery() async {
-        guard canStartRecovery, !isReconfiguringAfterSettingsChange else { return }
+        guard hasValidRouterHost, canStartRecovery, !isReconfiguringAfterSettingsChange else { return }
         if let activeAction, activeAction != .login {
             return
         }
@@ -753,7 +767,8 @@ public final class RouterStore {
     }
 
     public func retryRecoveryCleanup() async {
-        guard recoveryStep == .cleanupFailed,
+        guard hasValidRouterHost,
+              recoveryStep == .cleanupFailed,
               !isRecoveryCleanupRetrying,
               activeAction == nil,
               !isReconfiguringAfterSettingsChange else { return }
@@ -848,14 +863,20 @@ public final class RouterStore {
               activeAction == nil,
               pendingConfirmation == nil,
               !isReconfiguringAfterSettingsChange else { return false }
-        let trimmedIp = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validatedIp: String
+        do {
+            validatedIp = try RouterHostValidator.normalize(ip)
+        } catch {
+            configErrorMessage = error.localizedDescription
+            return false
+        }
         let sanitizedInterval = AppConfig.sanitizedRefreshIntervalMinutes(intervalMinutes)
-        let hostChanged = (config.router_ip != trimmedIp)
+        let hostChanged = (config.router_ip != validatedIp)
         let passwordChanged = (config.router_password != password)
         let intervalChanged = (config.auto_refresh_interval != sanitizedInterval)
 
         var updated = config
-        updated.router_ip = trimmedIp
+        updated.router_ip = validatedIp
         updated.router_password = password
         updated.auto_refresh_interval = sanitizedInterval
         updated.auto_refresh_on_startup = autoRefreshOnStartup
@@ -878,7 +899,7 @@ public final class RouterStore {
             prepareForReconnect()
             let task = Task { [weak self] in
                 guard let self else { return }
-                await self.reconnectAfterSettingsChange(hostChanged: hostChanged, newHost: trimmedIp)
+                await self.reconnectAfterSettingsChange(hostChanged: hostChanged, newHost: validatedIp)
                 if self.autoRefresh {
                     self.restartPollingTimer()
                 }

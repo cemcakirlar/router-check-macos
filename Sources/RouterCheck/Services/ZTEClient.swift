@@ -54,48 +54,98 @@ public actor ZTEClient {
     private var host: String
     private var session: URLSession
     private let cookieStorage: HTTPCookieStorage
+    private let protocolClasses: [AnyClass]?
 
     public init(host: String = "192.168.0.1") {
-        self.host = host
         let storage = HTTPCookieStorage.shared
+        self.host = (try? RouterHostValidator.normalize(host)) ?? host
         self.cookieStorage = storage
-        let config = URLSessionConfiguration.default
-        config.httpCookieStorage = storage
-        config.timeoutIntervalForRequest = 5.0
-        config.timeoutIntervalForResource = 5.0
-        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        self.session = URLSession(configuration: config)
+        self.protocolClasses = nil
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: storage, protocolClasses: nil))
     }
 
-    public func updateHost(_ newHost: String) {
-        let trimmed = newHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        if self.host != trimmed {
-            self.host = trimmed
-            resetSession()
-        }
+    init(host: String, protocolClasses: [AnyClass]?) {
+        let storage = HTTPCookieStorage.shared
+        self.host = (try? RouterHostValidator.normalize(host)) ?? host
+        self.cookieStorage = storage
+        self.protocolClasses = protocolClasses
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: storage, protocolClasses: protocolClasses))
     }
 
-    public func resetSession() {
-        if let cookies = cookieStorage.cookies {
-            for cookie in cookies {
-                if cookie.domain.contains(host) {
-                    cookieStorage.deleteCookie(cookie)
-                }
-            }
-        }
+    private static func makeConfiguration(cookieStorage: HTTPCookieStorage, protocolClasses: [AnyClass]?) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.default
         config.httpCookieStorage = cookieStorage
         config.timeoutIntervalForRequest = 5.0
         config.timeoutIntervalForResource = 5.0
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        self.session = URLSession(configuration: config)
+        if let protocolClasses {
+            config.protocolClasses = protocolClasses
+        }
+        return config
+    }
+
+    public func updateHost(_ newHost: String) {
+        let normalized = (try? RouterHostValidator.normalize(newHost)) ?? newHost
+        if self.host != normalized {
+            clearCookies(forHost: self.host)
+            self.host = normalized
+            resetSession()
+        }
+    }
+
+    public func resetSession() {
+        clearCookies(forHost: host)
+        self.session = URLSession(configuration: Self.makeConfiguration(cookieStorage: cookieStorage, protocolClasses: protocolClasses))
+    }
+
+    private func clearCookies(forHost rawHost: String) {
+        let normalized = (try? RouterHostValidator.normalize(rawHost)) ?? rawHost
+        guard let hostOnly = Self.hostOnlyValue(from: normalized) else { return }
+        if let cookies = cookieStorage.cookies {
+            for cookie in cookies {
+                let cookieDomain = Self.normalizedCookieDomain(cookie.domain)
+                if cookieDomain == hostOnly
+                    || cookieDomain.hasSuffix("." + hostOnly)
+                    || hostOnly.hasSuffix("." + cookieDomain) {
+                    cookieStorage.deleteCookie(cookie)
+                }
+            }
+        }
+    }
+
+    /// Strips port and IPv6 brackets so the value can be compared with `HTTPCookie.domain`.
+    static func hostOnlyValue(from normalizedHost: String) -> String? {
+        let value = normalizedHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains("/") else { return nil }
+        if value.hasPrefix("[") {
+            guard let closeIndex = value.firstIndex(of: "]"), closeIndex > value.index(after: value.startIndex) else {
+                return nil
+            }
+            return String(value[value.index(after: value.startIndex)..<closeIndex]).lowercased()
+        }
+        if let colonIndex = value.lastIndex(of: ":") {
+            let hostPart = String(value[..<colonIndex])
+            return hostPart.isEmpty ? nil : hostPart.lowercased()
+        }
+        return value.lowercased()
+    }
+
+    private static func normalizedCookieDomain(_ domain: String) -> String {
+        var value = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while value.hasPrefix(".") {
+            value.removeFirst()
+        }
+        if value.hasPrefix("["), value.hasSuffix("]"), value.count > 2 {
+            value = String(value.dropFirst().dropLast())
+        }
+        return value
     }
 
     private var epochMs: Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
     }
 
-    private func applyHeaders(to request: inout URLRequest) {
+    private func applyHeaders(to request: inout URLRequest, host: String) {
         request.setValue("http://\(host)/index.html", forHTTPHeaderField: "Referer")
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
@@ -112,13 +162,14 @@ public actor ZTEClient {
         method: String = "GET",
         formData: [String: String]? = nil
     ) async throws -> (Data, String) {
-        guard let url = URL(string: "http://\(host)/goform\(path)") else {
+        let validatedHost = try RouterHostValidator.normalize(host)
+        guard let url = URL(string: "http://\(validatedHost)/goform\(path)") else {
             throw ZTEError.invalidURL
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-        applyHeaders(to: &request)
+        applyHeaders(to: &request, host: validatedHost)
 
         if let formData = formData, method == "POST" {
             request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
