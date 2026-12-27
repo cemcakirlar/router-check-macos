@@ -105,6 +105,14 @@ public struct SettingsSheetView: View {
 
                 Spacer()
 
+                if store.isRecoveryOperationActive {
+                    Text("Kurtarma veya bağlantı geri yükleme sürerken ayarlar kaydedilemez.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Button("Kaydet") {
                     store.updateConfig(
                         ip: routerIp,
@@ -118,6 +126,8 @@ public struct SettingsSheetView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
+                .disabled(store.isRecoveryOperationActive)
+                .help(store.isRecoveryOperationActive ? "Kurtarma veya bağlantı geri yükleme sürerken ayarlar kaydedilemez." : "Ayarları kaydet")
             }
         }
         .padding(20)

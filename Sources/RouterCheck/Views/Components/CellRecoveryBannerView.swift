@@ -11,7 +11,7 @@ public struct CellRecoveryBannerView: View {
         switch store.recoveryStep {
         case .completed:
             return Color(red: 0.18, green: 0.84, blue: 0.45)
-        case .failed:
+        case .failed, .cleanupFailed:
             return Color(red: 0.96, green: 0.26, blue: 0.35)
         default:
             return Color.orange
@@ -22,7 +22,7 @@ public struct CellRecoveryBannerView: View {
         switch store.recoveryStep {
         case .completed:
             return "checkmark.circle.fill"
-        case .failed:
+        case .failed, .cleanupFailed:
             return "exclamationmark.triangle.fill"
         default:
             return "bolt.badge.automatic.fill"
@@ -44,7 +44,10 @@ public struct CellRecoveryBannerView: View {
                     Text(store.recoveryMessage.isEmpty ? "İşlem devam ediyor..." : store.recoveryMessage)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(store.recoveryStep == .cleanupFailed ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .help(store.recoveryMessage)
                 }
 
                 Spacer()
@@ -58,6 +61,17 @@ public struct CellRecoveryBannerView: View {
                             .fontWeight(.medium)
                     }
                     .buttonStyle(.bordered)
+                } else if store.recoveryStep == .cleanupFailed {
+                    Button {
+                        Task { await store.retryRecoveryCleanup() }
+                    } label: {
+                        Text(store.isRecoveryCleanupRetrying ? "Geri Yükleniyor..." : "Bağlantıyı Geri Yükle")
+                            .font(.caption2)
+                            .fontWeight(.medium)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(store.isRecoveryCleanupRetrying)
                 } else {
                     Button {
                         store.dismissRecovery()
@@ -69,32 +83,34 @@ public struct CellRecoveryBannerView: View {
                 }
             }
 
-            // Progress bar
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.08))
+            if store.recoveryStep != .failed && store.recoveryStep != .cleanupFailed {
+                // Progress bar
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.primary.opacity(0.08))
 
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [accentColor.opacity(0.7), accentColor],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [accentColor.opacity(0.7), accentColor],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
                             )
-                        )
-                        .frame(width: geo.size.width * CGFloat(store.recoveryProgress))
-                        .animation(.easeInOut(duration: 0.3), value: store.recoveryProgress)
+                            .frame(width: geo.size.width * CGFloat(store.recoveryProgress))
+                            .animation(.easeInOut(duration: 0.3), value: store.recoveryProgress)
+                    }
                 }
-            }
-            .frame(height: 5)
+                .frame(height: 5)
 
-            // Step pills
-            HStack(spacing: 6) {
-                stepBadge(title: "1. Bağlantı Kes", isActive: store.recoveryProgress >= 0.1, isDone: store.recoveryProgress >= 0.3)
-                stepBadge(title: "2. 3G Modu", isActive: store.recoveryProgress >= 0.35, isDone: store.recoveryProgress >= 0.6)
-                stepBadge(title: "3. 4G/Oto", isActive: store.recoveryProgress >= 0.65, isDone: store.recoveryProgress >= 0.85)
-                stepBadge(title: "4. Bağlan", isActive: store.recoveryProgress >= 0.9, isDone: store.recoveryProgress >= 1.0)
+                // Step pills
+                HStack(spacing: 6) {
+                    stepBadge(title: "1. Bağlantı Kes", isActive: store.recoveryProgress >= 0.1, isDone: store.recoveryProgress >= 0.3)
+                    stepBadge(title: "2. 3G Modu", isActive: store.recoveryProgress >= 0.35, isDone: store.recoveryProgress >= 0.6)
+                    stepBadge(title: "3. 4G/Oto", isActive: store.recoveryProgress >= 0.65, isDone: store.recoveryProgress >= 0.85)
+                    stepBadge(title: "4. Bağlan", isActive: store.recoveryProgress >= 0.9, isDone: store.recoveryProgress >= 1.0)
+                }
             }
         }
         .padding(12)

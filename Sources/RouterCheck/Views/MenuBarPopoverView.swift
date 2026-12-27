@@ -70,8 +70,41 @@ public struct MenuBarPopoverView: View {
                 .padding(6)
                 .background(Color.primary.opacity(0.06))
                 .clipShape(Circle())
-                .disabled(store.isRefreshing)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive)
                 .help("Anlık veriyi yenile")
+            }
+
+            // Recovery banner if active or finished
+            if store.recoveryStep != .idle {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: recoveryBannerIcon)
+                            .foregroundStyle(recoveryBannerColor)
+                        Text(store.recoveryMessage.isEmpty ? "Hücre kurtarma işlemi devam ediyor..." : store.recoveryMessage)
+                            .font(.caption2)
+                            .foregroundStyle(.primary)
+                            .lineLimit(store.recoveryStep == .cleanupFailed ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .help(store.recoveryMessage)
+                    }
+                    if store.recoveryStep == .cleanupFailed {
+                        Button {
+                            Task { await store.retryRecoveryCleanup() }
+                        } label: {
+                            Text(store.isRecoveryCleanupRetrying ? "Geri Yükleniyor..." : "Bağlantıyı Geri Yükle")
+                                .font(.caption2)
+                                .fontWeight(.medium)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .disabled(store.isRecoveryCleanupRetrying)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(recoveryBannerColor.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
             if store.status != .connected {
@@ -96,22 +129,6 @@ public struct MenuBarPopoverView: View {
                 }
                 .padding(.vertical, 16)
             } else {
-                // Recovery banner if active
-                if store.recoveryStep != .idle {
-                    HStack(spacing: 8) {
-                        Image(systemName: "bolt.fill")
-                            .foregroundStyle(.yellow)
-                        Text(store.recoveryMessage.isEmpty ? "Hücre kurtarma işlemi devam ediyor..." : store.recoveryMessage)
-                            .font(.caption2)
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.yellow.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
                 // Top Signal Bar (Mirrors BatterySOCView in Deye)
                 VStack(spacing: 8) {
                     HStack {
@@ -230,7 +247,7 @@ public struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.link)
                 .font(.caption)
-                .disabled(store.isRecovering)
+                .disabled(!store.canStartRecovery)
 
                 Spacer()
 
@@ -245,6 +262,28 @@ public struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 360)
         .preferredColorScheme(store.colorScheme)
+    }
+
+    private var recoveryBannerColor: Color {
+        switch store.recoveryStep {
+        case .cleanupFailed, .failed:
+            return Color(red: 0.96, green: 0.26, blue: 0.35)
+        case .completed:
+            return Color(red: 0.18, green: 0.84, blue: 0.45)
+        default:
+            return .yellow
+        }
+    }
+
+    private var recoveryBannerIcon: String {
+        switch store.recoveryStep {
+        case .cleanupFailed, .failed:
+            return "exclamationmark.triangle.fill"
+        case .completed:
+            return "checkmark.circle.fill"
+        default:
+            return "bolt.fill"
+        }
     }
 
     private func openMainWindow() {

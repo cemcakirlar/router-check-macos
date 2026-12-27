@@ -83,7 +83,7 @@ public struct HeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
-            .disabled(store.isRecovering)
+            .disabled(!store.canStartRecovery)
             .help("Hücre ve bant kaydını sıfırlamak için 3G -> 4G geçişini başlatır")
 
             // Auto-refresh & Manual refresh controls
@@ -106,6 +106,7 @@ public struct HeaderView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(store.autoRefresh ? .orange : .green)
+                .disabled(store.isRecoveryOperationActive)
                 .help(store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat")
 
                 Button {
@@ -120,7 +121,7 @@ public struct HeaderView: View {
                         )
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.isRefreshing)
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive)
                 .help("Şimdi Yenile")
             }
             .padding(4)
@@ -146,6 +147,7 @@ public struct HeaderView: View {
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.bordered)
+                    .disabled(store.isRecoveryOperationActive)
                     .help("Çıkış Yap")
                 } else {
                     Button {
@@ -156,6 +158,7 @@ public struct HeaderView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
+                    .disabled(store.isRecoveryOperationActive)
                     .help("Giriş Yap")
                 }
             }
