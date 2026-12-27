@@ -3,23 +3,67 @@
 All notable changes to the Router Check for macOS project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v1.1.0] - 2026-12-28
 
 ### 🐛 Bug Fixes
-- fix(window): stop snapping resized windows back to the default size (#15)
-- fix(config): preserve polling intervals above 60 minutes and enforce 1...1440 minutes (#4)
-- fix(recovery): restore router state after Cell Recovery failure, cancel, or quit (#5)
-- fix(net): percent-encode login and ZTE form fields so all valid passwords work (#10)
-- fix(security): store router password in Keychain, restrict config permissions, and surface config persistence errors (#6)
-- fix(ui): surface PPP and action feedback, confirm destructive actions, and disable busy controls (#7)
-- fix(state): mark stale or paused data and reconnect immediately after host or password changes (#8)
-- fix(release): harden release script against tag overwrite, failed commits, and bash 3.2 failures (#9)
-- fix(state): make polling and config lifecycle cancellation-safe and race-free (#11)
-- fix(net): validate and normalize router host before URL construction (#12)
+- fix(net): clear session cookies for ported/IPv6 hosts and host changes (`f4de0ac`)
+- fix(net): validate and normalize router host before URL construction (`0e2f0f2`)
+- fix(state): make polling and config lifecycle cancellation-safe (`791be6f`)
+- fix(release): fail before mutations when origin remote check fails (`a28a300`)
+- fix(release): harden release script and document Unreleased reconciliation (`ebe8828`)
+- fix(state): lock controls during reconnect and reset session after old refresh finishes (`affb576`)
+- fix(state): mark stale or paused data and reconnect immediately after host or password changes (`1049d16`)
+- fix(settings): block Settings save and entry during in-flight actions (`25573d9`)
+- fix(ui): surface action errors, confirm destructive actions, and disable busy controls (`144b0b3`)
+- fix(security): preserve Keychain password when read state is unknown and scope directory permissions (`2cac146`)
+- fix(security): protect router password with Keychain and surface config errors (`74b4306`)
+- fix(settings): block config saves during recovery and cleanup retry (`6e0d3a0`)
+- fix(recovery): wait for in-flight login and keep cleanup retry visible in popover (`8b46d6a`)
+- fix(recovery): tighten cancellation, refresh serialization, and cleanup UI (`296576e`)
+- fix(net): percent-encode login and ZTE form fields (`c20fdb5`)
+- fix(recovery): restore router state after Cell Recovery failure, cancel, or quit (`ae2afd6`)
+- fix(config): preserve polling intervals above 60 minutes (`044799e`)
+- fix(window): stop snapping resized windows back to default size (`5a792c5`)
 
 ### 🔧 Maintenance & Tooling
-- docs(agents): add repository AGENTS.md guide (PR #1)
-- docs: translate README to English and require English-only docs (PR #2)
+- test(recovery): add recovery state-machine and store tests (`0135794`)
+- test(net): add test target and form encoding tests (`cfadeca`)
+- test(config): add test target and config persistence tests (`f32a489`)
+- docs: add unreleased changelog entries and release/tag gate (`d00e422`)
+- docs: translate README to English and require English-only docs (`e4c903e`)
+- docs(agents): fix review findings in AGENTS.md (`2e4908d`)
+
+### 📦 Other Changes
+- Merge pull request #31 from cemcakirlar/task/host-validation (`4d64271`)
+- Merge pull request #30 from cemcakirlar/task/polling-lifecycle (`a00791e`)
+- Merge pull request #29 from cemcakirlar/task/release-hardening (`5026ad3`)
+- Merge pull request #28 from cemcakirlar/task/freshness-reconnect (`000f074`)
+- Merge pull request #27 from cemcakirlar/task/action-safety (`cb86e5b`)
+- Merge pull request #26 from cemcakirlar/task/config-security (`e9c4ab4`)
+- Merge pull request #24 from cemcakirlar/task/recovery-cleanup (`df3ba0f`)
+- Merge remote-tracking branch 'origin/main' into task/recovery-cleanup (`70fbf2a`)
+- Merge pull request #25 from cemcakirlar/task/login-form-encoding (`147c910`)
+- Merge remote-tracking branch 'origin/main' into task/recovery-cleanup (`f90a733`)
+- Merge remote-tracking branch 'origin/main' into task/login-form-encoding (`6b87bb2`)
+- Merge pull request #23 from cemcakirlar/task/config-interval-range (`31eb612`)
+- Merge remote-tracking branch 'origin/main' into task/config-interval-range (`85f8ea8`)
+- Merge pull request #22 from cemcakirlar/task/window-snap (`1ba42f5`)
+- Merge pull request #3 from cemcakirlar/task/changelog-policy (`e774004`)
+- Merge pull request #2 from cemcakirlar/task/english-docs (`005d8fc`)
+- Merge pull request #1 from cemcakirlar/task/agents-md (`d5ec774`)
+
+---
+
+### 🍏 macOS Installation & Gatekeeper Note
+Because this open-source build is distributed outside the Mac App Store without a paid Apple Developer ID, macOS Gatekeeper may show a warning (*"Apple could not verify..."*) on first launch.
+
+**To open the app, run this single command in Terminal:**
+```bash
+xattr -cr "/Applications/Router Check.app"
+```
+*Alternatively, open **System Settings ➔ Privacy & Security** and click **Open Anyway**.* 
+
+
 
 ## [v1.0.1] - 2026-09-24
 
