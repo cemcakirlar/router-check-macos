@@ -1,7 +1,9 @@
 import SwiftUI
+import AppKit
 
 public struct DashboardView: View {
     @Bindable public var store: RouterStore
+    @State private var isTechnicalErrorExpanded = false
 
     public init(store: RouterStore) {
         self.store = store
@@ -63,25 +65,76 @@ public struct DashboardView: View {
                 .background((feedback.isError ? Color.red : Color.green).opacity(0.12))
             }
 
-            if let error = store.errorMessage, store.status != .connected {
+            if store.status == .offline && store.routerData == nil && store.errorMessage == nil && !store.isLoggedOut {
                 HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.yellow)
-                    Text(error)
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.blue)
+                    Text("Başlamak için Ayarlar (Cmd+,) bölümünden router adresini ve şifresini kontrol edin.")
                         .font(.caption)
-                        .lineLimit(2)
-                    Spacer()
-                    Button(store.isLoggedOut ? "Giriş Yap" : "Tekrar Dene") {
-                        Task {
-                            if store.isLoggedOut {
-                                await store.login()
-                            } else {
-                                await store.refresh()
-                            }
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Ayarları Aç") {
+                        store.isSettingsPresented = true
                     }
                     .font(.caption2)
                     .buttonStyle(.bordered)
+                    .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.blue.opacity(0.10))
+            }
+
+            if let error = store.errorMessage, store.status != .connected {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(Color(red: 0.96, green: 0.26, blue: 0.35))
+                        Text(error)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        Button("Ayarları Aç") {
+                            store.isSettingsPresented = true
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+                        Button(store.isLoggedOut ? "Giriş Yap" : "Tekrar Dene") {
+                            Task {
+                                if store.isLoggedOut {
+                                    await store.login()
+                                } else {
+                                    await store.refresh()
+                                }
+                            }
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let detail = store.technicalErrorDetail, !detail.isEmpty {
+                        DisclosureGroup("Teknik Ayrıntılar", isExpanded: $isTechnicalErrorExpanded) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(detail)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                                Spacer(minLength: 0)
+                                Button("Kopyala") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(detail, forType: .string)
+                                }
+                                .font(.caption2)
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(.top, 4)
+                        }
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
