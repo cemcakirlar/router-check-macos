@@ -18,29 +18,21 @@ public struct SignalCardView: View {
     private var sinrGrade: SignalGrade { SignalGrade.forSinr(sinr) }
 
     private var rsrpPercentage: Double {
-        guard let v = rsrp else { return 0 }
-        return Double(v + 120) / 60.0
+        MetricStats.rsrpPercentage(for: rsrp)
     }
 
     private var sinrPercentage: Double {
-        guard let v = sinr else { return 0 }
-        return v / 20.0
+        MetricStats.sinrPercentage(for: sinr)
     }
 
     private var rsrpStats: (min: String, avg: String, max: String) {
-        guard !store.rsrpHistory.isEmpty else { return ("--", "--", "--") }
-        let minVal = store.rsrpHistory.min() ?? 0
-        let maxVal = store.rsrpHistory.max() ?? 0
-        let avgVal = store.rsrpHistory.reduce(0, +) / Double(store.rsrpHistory.count)
-        return (String(format: "%.0f dBm", minVal), String(format: "%.0f dBm", avgVal), String(format: "%.0f dBm", maxVal))
+        guard let stats = MetricStats.summary(for: store.rsrpHistory) else { return ("--", "--", "--") }
+        return (String(format: "%.0f dBm", stats.min), String(format: "%.0f dBm", stats.avg), String(format: "%.0f dBm", stats.max))
     }
 
     private var sinrStats: (min: String, avg: String, max: String) {
-        guard !store.sinrHistory.isEmpty else { return ("--", "--", "--") }
-        let minVal = store.sinrHistory.min() ?? 0
-        let maxVal = store.sinrHistory.max() ?? 0
-        let avgVal = store.sinrHistory.reduce(0, +) / Double(store.sinrHistory.count)
-        return (String(format: "%.1f dB", minVal), String(format: "%.1f dB", avgVal), String(format: "%.1f dB", maxVal))
+        guard let stats = MetricStats.summary(for: store.sinrHistory) else { return ("--", "--", "--") }
+        return (String(format: "%.1f dB", stats.min), String(format: "%.1f dB", stats.avg), String(format: "%.1f dB", stats.max))
     }
 
     public var body: some View {
@@ -70,7 +62,7 @@ public struct SignalCardView: View {
                         .foregroundColor(.secondary)
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(rsrp != nil ? "\(rsrp!)" : "--")
+                        Text(rsrp.map(String.init) ?? "--")
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                         Text("dBm")
                             .font(.caption)
@@ -109,7 +101,7 @@ public struct SignalCardView: View {
                         .foregroundColor(.secondary)
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(sinr != nil ? String(format: "%.1f", sinr!) : "--")
+                        Text(sinr.map { String(format: "%.1f", $0) } ?? "--")
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                         Text("dB")
                             .font(.caption)

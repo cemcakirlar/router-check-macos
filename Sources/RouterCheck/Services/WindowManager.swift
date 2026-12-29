@@ -47,7 +47,7 @@ public final class WindowManager: NSObject, NSWindowDelegate {
 
         if !hasAppliedStartupVisibility {
             hasAppliedStartupVisibility = true
-            if store.config.main_window_on_startup == "hidden" {
+            if store.config.startupVisibility == .hidden {
                 window.orderOut(nil)
                 store.isWindowVisible = false
                 DispatchQueue.main.async {

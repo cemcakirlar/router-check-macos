@@ -206,25 +206,29 @@ public final class RouterStore {
     private var hasAttemptedEmptyTelemetryRelogin = false
 
     public var colorScheme: ColorScheme? {
-        switch config.theme_mode {
-        case "light": return .light
-        case "dark": return .dark
-        default: return nil
+        switch config.themeMode {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return nil
+        }
+    }
+
+    public static func applyThemeMode(_ mode: ThemeMode) {
+        DispatchQueue.main.async {
+            let app = NSApplication.shared
+            switch mode {
+            case .light:
+                app.appearance = NSAppearance(named: .aqua)
+            case .dark:
+                app.appearance = NSAppearance(named: .darkAqua)
+            case .system:
+                app.appearance = nil
+            }
         }
     }
 
     public static func applyThemeMode(_ mode: String) {
-        DispatchQueue.main.async {
-            let app = NSApplication.shared
-            switch mode {
-            case "light":
-                app.appearance = NSAppearance(named: .aqua)
-            case "dark":
-                app.appearance = NSAppearance(named: .darkAqua)
-            default:
-                app.appearance = nil
-            }
-        }
+        applyThemeMode(ThemeMode(rawValue: mode) ?? .system)
     }
 
     // Window visibility state
@@ -249,7 +253,7 @@ public final class RouterStore {
         let hasValidHost = loadResult.isRouterHostValid
         self.config = loadedConfig
         self.autoRefresh = hasValidHost ? loadedConfig.auto_refresh_on_startup : false
-        self.isWindowVisible = (loadedConfig.main_window_on_startup != "hidden")
+        self.isWindowVisible = (loadedConfig.startupVisibility != .hidden)
         self.client = ZTEClient(host: loadedConfig.router_ip)
         self.recoveryClock = recoveryClock
         self.persistConfig = { config in
