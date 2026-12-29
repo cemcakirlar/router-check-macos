@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Bug Fixes
+- fix(ui): show `--` instead of fabricated zeros/defaults for missing telemetry, add tooltip/selection/copy for long values, and label sparklines/stats with the `Son 50 örnek` window (#18)
 - fix(ux): sanitize error messages with expandable technical details, constrain header status pill, improve popover states/actions and error colors, add first-run guidance, and add `Cmd+,` Settings shortcut (#14)
 - fix(net): harden telemetry lossy decoding, non-JSON/HTML/session-expiry error mapping, and empty `network_provider` re-login guard (#17)
 - fix(auth): make Logout persistent by stopping auto-refresh, blocking automatic re-login, clearing stale state and errors, adding logout confirmation, and resuming on explicit login or credential change (#13)

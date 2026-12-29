@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 public struct NetworkInfoCardView: View {
     @Bindable public var store: RouterStore
@@ -38,8 +39,22 @@ public struct NetworkInfoCardView: View {
                     Text("WAN IP Adresi")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text(data?.wan_ipaddr ?? "--")
+                    let wanIp = Formatters.displayText(data?.wan_ipaddr)
+                    Text(wanIp)
                         .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .truncationMode(.middle)
+                        .help(wanIp)
+                        .textSelection(.enabled)
+                        .contextMenu {
+                            if wanIp != "--" {
+                                Button("Kopyala") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(wanIp, forType: .string)
+                                }
+                            }
+                        }
                     HStack(spacing: 5) {
                         Circle()
                             .fill(data?.isPppConnected == true ? Color.green : Color.red)
@@ -81,18 +96,18 @@ public struct NetworkInfoCardView: View {
 
             // LAN details grid (mirrors System details grid)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                infoRow(label: "LAN IP", value: data?.formattedLanIp ?? "--")
-                infoRow(label: "Netmask", value: data?.lan_netmask ?? "--")
+                infoRow(label: "LAN IP", value: Formatters.displayText(data?.formattedLanIp))
+                infoRow(label: "Netmask", value: Formatters.displayText(data?.lan_netmask))
                 infoRow(
                     label: "DHCP",
                     value: data?.dhcpEnabled == "1" ? "Açık" : (data?.dhcpEnabled == "0" ? "Kapalı" : "--")
                 )
                 infoRow(
                     label: "WiFi İstemciler",
-                    value: data?.wifi_access_sta_num ?? "--"
+                    value: Formatters.displayText(data?.wifi_access_sta_num)
                 )
-                infoRow(label: "WiFi MAC", value: data?.mac_address ?? "--")
-                infoRow(label: "İstemci IP", value: data?.ip_addr_web ?? "--")
+                infoRow(label: "WiFi MAC", value: Formatters.displayText(data?.mac_address))
+                infoRow(label: "İstemci IP", value: Formatters.displayText(data?.ip_addr_web))
             }
         }
         .padding(16)
@@ -108,15 +123,27 @@ public struct NetworkInfoCardView: View {
     }
 
     private func infoRow(label: String, value: String) -> some View {
-        HStack {
+        HStack(spacing: 6) {
             Text(label)
                 .font(.caption)
                 .foregroundColor(.secondary)
-            Spacer()
+                .layoutPriority(1)
+            Spacer(minLength: 4)
             Text(value)
                 .font(.caption)
                 .fontWeight(.medium)
                 .lineLimit(1)
+                .truncationMode(.middle)
+                .help(value)
+                .textSelection(.enabled)
+                .contextMenu {
+                    if value != "--" {
+                        Button("Kopyala") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(value, forType: .string)
+                        }
+                    }
+                }
         }
     }
 }

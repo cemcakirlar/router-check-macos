@@ -390,14 +390,14 @@ public struct MenuBarPopoverView: View {
                         tintColor: sinrGrade.color
                     )
 
-                    let cell = data?.cell_id ?? ""
-                    let earfcn = data?.Z_dl_earfcn ?? ""
-                    let net = data?.network_type ?? "LTE"
+                    let cell = Formatters.displayText(data?.cell_id)
+                    let earfcn = data?.Z_dl_earfcn?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let net = Formatters.networkTypeLabel(data?.network_type)
 
                     MetricCard(
                         title: "Hücre (Cell ID)",
                         icon: "mappin.circle.fill",
-                        valueText: cell.isEmpty ? "--" : cell,
+                        valueText: cell,
                         subtitle: !earfcn.isEmpty ? "EARFCN: \(earfcn) · \(net)" : net,
                         tintColor: .red
                     )
