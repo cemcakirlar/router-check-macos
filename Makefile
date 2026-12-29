@@ -58,9 +58,9 @@ install:
 logs:
 	@./scripts/logs.sh
 
-# Clean build artifacts and cache
+# Clean build artifacts and cache (without rebuilding)
 clean:
-	@./scripts/build.sh --clean
+	@./scripts/build.sh --clean-only
 
 # Help menu
 help:
@@ -80,4 +80,4 @@ help:
 	@echo "  make release-dry-run : Simulate full release cycle safely without changes"
 	@echo "  make install         : Build Release and install to /Applications"
 	@echo "  make logs            : Stream live application logs"
-	@echo "  make clean           : Clean build artifacts and cache"
+	@echo "  make clean           : Remove .build/ and build/ artifacts without rebuilding"

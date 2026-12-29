@@ -16,7 +16,9 @@ cd "$PROJECT_ROOT"
 APP_NAME="RouterCheck"
 CONFIG="Debug"
 SWIFT_CONFIG="debug"
+CONFIG_EXPLICIT=false
 DO_CLEAN=false
+CLEAN_ONLY=false
 TARGET_VERSION=""
 
 while [[ $# -gt 0 ]]; do
@@ -24,18 +26,29 @@ while [[ $# -gt 0 ]]; do
         --release|--Release|-r)
             CONFIG="Release"
             SWIFT_CONFIG="release"
+            CONFIG_EXPLICIT=true
             shift
             ;;
         --debug|--Debug|-d)
             CONFIG="Debug"
             SWIFT_CONFIG="debug"
+            CONFIG_EXPLICIT=true
             shift
             ;;
         --clean|-c)
             DO_CLEAN=true
             shift
             ;;
+        --clean-only)
+            DO_CLEAN=true
+            CLEAN_ONLY=true
+            shift
+            ;;
         --version|-v)
+            if [[ $# -lt 2 ]]; then
+                echo -e "${RED}Missing value for $1${NC}" >&2
+                exit 1
+            fi
             TARGET_VERSION="$2"
             shift 2
             ;;
@@ -43,12 +56,13 @@ while [[ $# -gt 0 ]]; do
             echo "Usage: ./scripts/build.sh [OPTIONS]"
             echo "  --debug, -d              : Compile in Debug configuration (Default)"
             echo "  --release, -r            : Compile in Release configuration"
-            echo "  --clean, -c              : Clean build cache before compiling"
+            echo "  --clean, -c              : Clean build artifacts (clean-only when no --debug/--release is passed)"
+            echo "  --clean-only             : Remove .build/ and build/ without compiling"
             echo "  --version, -v <version>  : Override version string for Info.plist"
             exit 0
             ;;
         *)
-            echo -e "${RED}Unknown parameter: $1${NC}"
+            echo -e "${RED}Unknown parameter: $1${NC}" >&2
             exit 1
             ;;
     esac
@@ -57,13 +71,26 @@ done
 if [ "$DO_CLEAN" = true ]; then
     echo -e "${YELLOW}🧹 Cleaning build caches...${NC}"
     rm -rf "$PROJECT_ROOT/.build" "$PROJECT_ROOT/build"
+    if [ "$CLEAN_ONLY" = true ] || [ "$CONFIG_EXPLICIT" = false ]; then
+        echo -e "${GREEN}✅ Clean completed.${NC}"
+        exit 0
+    fi
 fi
 
-# Detect version and build number
+# Detect and validate version and build number
 if [ -z "$TARGET_VERSION" ]; then
-    TARGET_VERSION=$(cat "$PROJECT_ROOT/VERSION" 2>/dev/null || echo "1.0.0")
+    TARGET_VERSION=$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION" 2>/dev/null || echo "1.0.0")
 fi
-BUILD_NUM=$(cat "$PROJECT_ROOT/BUILD_NUMBER" 2>/dev/null || echo "1")
+BUILD_NUM=$(tr -d '[:space:]' < "$PROJECT_ROOT/BUILD_NUMBER" 2>/dev/null || echo "1")
+
+if [[ ! "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+    echo -e "${RED}❌ Invalid version string for Info.plist: '$TARGET_VERSION' (expected SemVer like 1.1.0 or 1.1.0-beta.1)${NC}" >&2
+    exit 1
+fi
+if [[ ! "$BUILD_NUM" =~ ^[0-9]+$ ]]; then
+    echo -e "${RED}❌ Invalid build number for Info.plist: '$BUILD_NUM' (expected integer)${NC}" >&2
+    exit 1
+fi
 
 BUILD_DIR="$PROJECT_ROOT/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
@@ -96,43 +123,31 @@ if [ -f "$PROJECT_ROOT/Resources/AppIcon.icns" ]; then
     cp "$PROJECT_ROOT/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
-cat <<EOF > "$CONTENTS_DIR/Info.plist"
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleExecutable</key>
-    <string>$APP_NAME</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.routercheck.macos</string>
-    <key>CFBundleName</key>
-    <string>$APP_NAME</string>
-    <key>CFBundleDisplayName</key>
-    <string>Router Check</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>$TARGET_VERSION</string>
-    <key>CFBundleVersion</key>
-    <string>$BUILD_NUM</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSAppTransportSecurity</key>
-    <dict>
-        <key>NSAllowsArbitraryLoads</key>
-        <true/>
-    </dict>
-</dict>
-</plist>
-EOF
+INFO_PLIST="$CONTENTS_DIR/Info.plist"
+plutil -create xml1 "$INFO_PLIST"
+plutil -insert CFBundleExecutable -string "$APP_NAME" "$INFO_PLIST"
+plutil -insert CFBundleIconFile -string "AppIcon" "$INFO_PLIST"
+plutil -insert CFBundleIdentifier -string "com.routercheck.macos" "$INFO_PLIST"
+plutil -insert CFBundleName -string "$APP_NAME" "$INFO_PLIST"
+plutil -insert CFBundleDisplayName -string "Router Check" "$INFO_PLIST"
+plutil -insert CFBundlePackageType -string "APPL" "$INFO_PLIST"
+plutil -insert CFBundleShortVersionString -string "$TARGET_VERSION" "$INFO_PLIST"
+plutil -insert CFBundleVersion -string "$BUILD_NUM" "$INFO_PLIST"
+plutil -insert LSMinimumSystemVersion -string "14.0" "$INFO_PLIST"
+plutil -insert NSHighResolutionCapable -bool true "$INFO_PLIST"
+plutil -insert NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true}' "$INFO_PLIST"
+plutil -lint -s "$INFO_PLIST"
 
-# Local ad-hoc codesigning
+# Local ad-hoc codesigning with strict verification
 echo -e "${BLUE}🔏 Ad-hoc code signing...${NC}"
-codesign --force --deep --sign - "$APP_BUNDLE" > /dev/null 2>&1 || true
+if ! codesign --force --deep --sign - "$APP_BUNDLE"; then
+    echo -e "${RED}❌ Ad-hoc code signing failed for $APP_BUNDLE${NC}" >&2
+    exit 1
+fi
+if ! codesign --verify --deep --strict "$APP_BUNDLE"; then
+    echo -e "${RED}❌ Signature verification failed for $APP_BUNDLE${NC}" >&2
+    exit 1
+fi
 
 END_TIME=$(date +%s)
 DURATION=$((END_TIME - START_TIME))

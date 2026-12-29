@@ -88,9 +88,16 @@ echo -e "${BLUE}📋 Copying application bundle...${NC}"
 cp -R "$SOURCE_APP" "$TARGET_APP"
 touch "$TARGET_APP"
 
-# Ad-hoc signing & quarantine clearance
+# Ad-hoc signing, verify, & quarantine clearance
 echo -e "${BLUE}🔐 Signing and validating permissions...${NC}"
-codesign --force --deep --sign - "$TARGET_APP" > /dev/null 2>&1 || true
+if ! codesign --force --deep --sign - "$TARGET_APP"; then
+    echo -e "${RED}❌ Ad-hoc code signing failed for $TARGET_APP${NC}" >&2
+    exit 1
+fi
+if ! codesign --verify --deep --strict "$TARGET_APP"; then
+    echo -e "${RED}❌ Signature verification failed for $TARGET_APP${NC}" >&2
+    exit 1
+fi
 xattr -dr com.apple.quarantine "$TARGET_APP" 2>/dev/null || true
 
 # Register with macOS LaunchServices (Spotlight & Launchpad)

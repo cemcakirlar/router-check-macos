@@ -75,9 +75,16 @@ STAGED_APP="$STAGING_DIR/$DISPLAY_NAME.app"
 echo -e "${BLUE}📋 Preparing application bundle...${NC}"
 cp -R "$SOURCE_APP" "$STAGED_APP"
 
-# Ad-hoc codesign & quarantine clearance
+# Ad-hoc codesign, verify, & quarantine clearance
 echo -e "${BLUE}🔐 Signing and validating permissions...${NC}"
-codesign --force --deep --sign - "$STAGED_APP" > /dev/null 2>&1 || true
+if ! codesign --force --deep --sign - "$STAGED_APP"; then
+    echo -e "${RED}❌ Ad-hoc code signing failed for $STAGED_APP${NC}" >&2
+    exit 1
+fi
+if ! codesign --verify --deep --strict "$STAGED_APP"; then
+    echo -e "${RED}❌ Signature verification failed for $STAGED_APP${NC}" >&2
+    exit 1
+fi
 xattr -dr com.apple.quarantine "$STAGED_APP" 2>/dev/null || true
 
 # 3. Create .zip archive using macOS ditto tool
