@@ -130,6 +130,8 @@ public final class RouterStore {
     /// True after the latest refresh failed; old data remains visible but is marked stale.
     public private(set) var lastRefreshFailed: Bool = false
     public var errorMessage: String?
+    /// Optional sanitized technical detail displayed behind an expandable disclosure view.
+    public var technicalErrorDetail: String?
     /// True after an explicit logout until the user logs in again or changes credentials.
     public private(set) var isLoggedOut: Bool = false
 
@@ -470,6 +472,7 @@ public final class RouterStore {
             self.lastUpdate = Date()
             self.lastRefreshFailed = false
             self.errorMessage = nil
+            self.technicalErrorDetail = nil
 
             // Append Sparklines
             if let rsrp = data.rsrpValue {
@@ -497,9 +500,10 @@ public final class RouterStore {
                 status = statusBeforeRefresh
                 return
             }
-            let desc = error.localizedDescription
-            self.status = .error(desc)
-            self.errorMessage = desc
+            let presentation = ErrorPresentation.from(error)
+            self.status = .error(presentation.statusLabel)
+            self.errorMessage = presentation.userMessage
+            self.technicalErrorDetail = presentation.technicalDetail
             self.lastRefreshFailed = true
         }
     }
@@ -670,10 +674,11 @@ public final class RouterStore {
                 if status == .loggingIn { status = statusBeforeLogin }
                 return
             }
-            let message = Self.actionErrorMessage(for: error, fallback: "Giriş yapılamadı. Lütfen tekrar deneyin.")
-            status = .error(message)
-            errorMessage = message
-            actionFeedback = .error(message)
+            let presentation = ErrorPresentation.from(error)
+            status = .error(presentation.statusLabel)
+            errorMessage = presentation.userMessage
+            technicalErrorDetail = presentation.technicalDetail
+            actionFeedback = .error(presentation.userMessage)
         }
     }
 
@@ -712,6 +717,7 @@ public final class RouterStore {
             self.routerData = nil
             self.status = .offline
             self.errorMessage = nil
+            self.technicalErrorDetail = nil
             self.rsrpHistory.removeAll()
             self.sinrHistory.removeAll()
             self.dlHistory.removeAll()
@@ -1016,6 +1022,7 @@ public final class RouterStore {
         lastUpdate = nil
         lastRefreshFailed = false
         errorMessage = nil
+        technicalErrorDetail = nil
         actionFeedback = nil
         status = .connecting
     }

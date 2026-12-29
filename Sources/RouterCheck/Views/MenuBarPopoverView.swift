@@ -1,8 +1,10 @@
 import SwiftUI
+import AppKit
 
 public struct MenuBarPopoverView: View {
     @Bindable public var store: RouterStore
     @Environment(\.openWindow) private var openWindow
+    @State private var isTechnicalErrorExpanded = false
 
     public init(store: RouterStore) {
         self.store = store
@@ -54,6 +56,9 @@ public struct MenuBarPopoverView: View {
         case .stale:
             return .red
         case .unavailable:
+            if case .error = store.status {
+                return Color(red: 0.96, green: 0.26, blue: 0.35)
+            }
             return store.status == .connected ? .secondary : .orange
         }
     }
@@ -70,7 +75,45 @@ public struct MenuBarPopoverView: View {
         case .stale:
             return .red
         case .unavailable:
+            if case .error = store.status {
+                return Color(red: 0.96, green: 0.26, blue: 0.35)
+            }
             return store.status == .connected ? .green : .orange
+        }
+    }
+
+    private var disconnectedStateTitle: String {
+        switch store.status {
+        case .connecting:
+            return "Router'a Bağlanılıyor..."
+        case .loggingIn:
+            return "Giriş Yapılıyor..."
+        case .error:
+            return "Bağlantı Hatası"
+        case .offline, .connected:
+            return store.isLoggedOut ? "Oturum Kapalı" : "Modem Bağlantısı Yok"
+        }
+    }
+
+    private var disconnectedStateIcon: String {
+        switch store.status {
+        case .connecting, .loggingIn:
+            return "arrow.triangle.2.circlepath"
+        case .error:
+            return "exclamationmark.triangle.fill"
+        case .offline, .connected:
+            return "antenna.radiowaves.left.and.right.slash"
+        }
+    }
+
+    private var disconnectedStateColor: Color {
+        switch store.status {
+        case .connecting, .loggingIn:
+            return .orange
+        case .error:
+            return Color(red: 0.96, green: 0.26, blue: 0.35)
+        case .offline, .connected:
+            return .secondary
         }
     }
 
@@ -192,23 +235,70 @@ public struct MenuBarPopoverView: View {
 
             if store.status != .connected {
                 VStack(spacing: 10) {
-                    Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                    Image(systemName: disconnectedStateIcon)
                         .font(.system(size: 32))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(disconnectedStateColor)
 
-                    Text("Modem Bağlantısı Yok")
+                    Text(disconnectedStateTitle)
                         .font(.headline)
 
-                    Text(store.status.title)
+                    Text(store.errorMessage ?? store.status.title)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
 
-                    Button("Ana Pencereyi Aç") {
-                        openMainWindow()
+                    if let detail = store.technicalErrorDetail, !detail.isEmpty, case .error = store.status {
+                        DisclosureGroup("Teknik Ayrıntılar", isExpanded: $isTechnicalErrorExpanded) {
+                            HStack(alignment: .top, spacing: 6) {
+                                Text(detail)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                                Spacer(minLength: 0)
+                                Button("Kopyala") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(detail, forType: .string)
+                                }
+                                .font(.caption2)
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(.top, 4)
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .font(.caption)
+
+                    HStack(spacing: 8) {
+                        Button(store.isLoggedOut ? "Giriş Yap" : "Tekrar Dene") {
+                            Task {
+                                if store.isLoggedOut {
+                                    await store.login()
+                                } else {
+                                    await store.refresh()
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .font(.caption)
+                        .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
+
+                        Button("Ayarlar") {
+                            openSettingsInMainWindow()
+                        }
+                        .buttonStyle(.bordered)
+                        .font(.caption)
+                        .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+
+                        Button("Ana Pencere") {
+                            openMainWindow()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .font(.caption)
+                    }
                 }
                 .padding(.vertical, 16)
             } else {
@@ -397,6 +487,14 @@ public struct MenuBarPopoverView: View {
             openWindow(id: "main")
         }
         WindowManager.shared.showMainWindow()
+    }
+
+    private func openSettingsInMainWindow() {
+        openMainWindow()
+        guard !store.isActionInFlight,
+              store.pendingConfirmation == nil,
+              !store.isReconnectingAfterSettingsChange else { return }
+        store.isSettingsPresented = true
     }
 }
 

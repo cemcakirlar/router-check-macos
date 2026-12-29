@@ -93,6 +93,8 @@ public struct HeaderView: View {
                     )
                 Text(store.status.title)
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -102,6 +104,7 @@ public struct HeaderView: View {
                 Capsule()
                     .stroke(Color.primary.opacity(0.12), lineWidth: 1)
             )
+            .help(store.errorMessage ?? store.status.title)
 
             // Cell Recovery Button (Prominently next to status)
             Button {

@@ -76,6 +76,16 @@ struct RouterCheckApp: App {
                     )
                 }
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Ayarlar...") {
+                    WindowManager.shared.showMainWindow()
+                    if !store.isActionInFlight && store.pendingConfirmation == nil && !store.isReconnectingAfterSettingsChange {
+                        store.isSettingsPresented = true
+                    }
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+            }
         }
 
         MenuBarExtra {

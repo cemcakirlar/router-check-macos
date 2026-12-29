@@ -44,7 +44,7 @@ public struct CellRecoveryBannerView: View {
                     Text(store.recoveryMessage.isEmpty ? "İşlem devam ediyor..." : store.recoveryMessage)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
-                        .lineLimit(store.recoveryStep == .cleanupFailed ? nil : 1)
+                        .lineLimit(store.recoveryStep == .cleanupFailed || store.recoveryStep == .failed ? nil : 2)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .help(store.recoveryMessage)
