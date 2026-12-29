@@ -174,6 +174,33 @@ final class TelemetryDecodingTests: XCTestCase {
         XCTAssertNil(ZTEClient.classifyTelemetryResponseError(data: Data(validJSON.utf8), body: validJSON))
     }
 
+    func testValidJSONContainingHTMLTagsIsNotMisclassifiedAsHTMLOrNotLoggedIn() async throws {
+        let htmlInParagraph = #"{"network_provider": "Test <p>Carrier", "lte_rsrp": "-80"}"#
+        XCTAssertNil(
+            ZTEClient.classifyTelemetryResponseError(
+                data: Data(htmlInParagraph.utf8),
+                body: htmlInParagraph
+            )
+        )
+
+        let htmlInForm = #"{"network_provider": "Test <form>Carrier</form>", "lte_rsrp": "-81"}"#
+        XCTAssertNil(
+            ZTEClient.classifyTelemetryResponseError(
+                data: Data(htmlInForm.utf8),
+                body: htmlInForm
+            )
+        )
+
+        let client = ZTEClient(host: "192.0.2.10", protocolClasses: [StubTelemetryURLProtocol.self])
+        StubTelemetryURLProtocol.handler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(htmlInForm.utf8))
+        }
+        let decoded = try await client.fetchRouterData(commands: ["network_provider", "lte_rsrp"])
+        XCTAssertEqual(decoded.network_provider, "Test <form>Carrier</form>")
+        XCTAssertEqual(decoded.lte_rsrp, "-81")
+    }
+
     func testZTEClientFetchMapsMixedTypesAndErrorBodiesThroughURLProtocol() async throws {
         let client = ZTEClient(host: "192.0.2.10", protocolClasses: [StubTelemetryURLProtocol.self])
 

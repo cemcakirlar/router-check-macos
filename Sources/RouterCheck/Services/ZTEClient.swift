@@ -274,13 +274,6 @@ public actor ZTEClient {
             return .decodingError("Router boş yanıt döndürdü.")
         }
 
-        if isHTMLResponse(trimmed) {
-            if indicatesSessionExpiry(trimmed) {
-                return .notLoggedIn
-            }
-            return .decodingError("Router JSON yerine HTML hata yanıtı döndürdü.")
-        }
-
         if let jsonObject = try? JSONSerialization.jsonObject(with: data) {
             guard let json = jsonObject as? [String: Any] else {
                 return .decodingError("Telemetri yanıtı beklenen JSON nesnesi değil.")
@@ -294,6 +287,13 @@ public actor ZTEClient {
                 }
             }
             return nil
+        }
+
+        if isHTMLResponse(trimmed) {
+            if indicatesSessionExpiry(trimmed) {
+                return .notLoggedIn
+            }
+            return .decodingError("Router JSON yerine HTML hata yanıtı döndürdü.")
         }
 
         if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
