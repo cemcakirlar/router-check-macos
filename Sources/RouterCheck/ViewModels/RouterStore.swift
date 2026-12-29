@@ -201,6 +201,7 @@ public final class RouterStore {
     private var isReconfiguringAfterSettingsChange = false
     private var shouldRefreshAfterDeferredReconnect = false
     private var resumeAutoRefreshAfterLogin = false
+    private var hasAttemptedEmptyTelemetryRelogin = false
 
     public var colorScheme: ColorScheme? {
         switch config.theme_mode {
@@ -441,17 +442,26 @@ public final class RouterStore {
             }
             if stopIfStaleOrCancelled() { return }
 
-            // Verify if authentication was required (e.g. empty network_provider on MF286R)
-            if data.network_provider == nil || data.network_provider?.isEmpty == true {
-                if isLoggedOut || activeAction == .logout {
-                    if isLoggedOut { status = .offline }
-                    return
+            // Only treat completely empty telemetry (no provider and no core device/cellular fields)
+            // as potential session expiry, and avoid re-login loops across polls if it remains empty.
+            if data.looksUnauthenticated {
+                if !hasAttemptedEmptyTelemetryRelogin {
+                    if isLoggedOut || activeAction == .logout {
+                        if isLoggedOut { status = .offline }
+                        return
+                    }
+                    hasAttemptedEmptyTelemetryRelogin = true
+                    status = .loggingIn
+                    try await client.login(password: config.router_password)
+                    if stopIfStaleOrCancelled() { return }
+                    data = try await client.fetchRouterData()
+                    if stopIfStaleOrCancelled() { return }
+                    if !data.looksUnauthenticated {
+                        hasAttemptedEmptyTelemetryRelogin = false
+                    }
                 }
-                status = .loggingIn
-                try await client.login(password: config.router_password)
-                if stopIfStaleOrCancelled() { return }
-                data = try await client.fetchRouterData()
-                if stopIfStaleOrCancelled() { return }
+            } else {
+                hasAttemptedEmptyTelemetryRelogin = false
             }
 
             if stopIfStaleOrCancelled() { return }
@@ -646,6 +656,7 @@ public final class RouterStore {
                 return
             }
             isLoggedOut = false
+            hasAttemptedEmptyTelemetryRelogin = false
             if !isRecoveryOperationActive {
                 await performTrackedRefresh()
                 if Task.isCancelled {
@@ -696,6 +707,7 @@ public final class RouterStore {
             await previousPolling?.value
             await previousRefresh?.value
             self.isLoggedOut = true
+            self.hasAttemptedEmptyTelemetryRelogin = false
             self.resumeAutoRefreshAfterLogin = wasAutoRefresh
             self.routerData = nil
             self.status = .offline
@@ -993,6 +1005,7 @@ public final class RouterStore {
         refreshGeneration &+= 1
         isLoggedOut = false
         resumeAutoRefreshAfterLogin = false
+        hasAttemptedEmptyTelemetryRelogin = false
         isReconfiguringAfterSettingsChange = true
         shouldRefreshAfterDeferredReconnect = false
         routerData = nil

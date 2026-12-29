@@ -93,6 +93,71 @@ public struct RouterData: Codable, Sendable {
         self.result = result
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case lte_rsrp
+        case sinr
+        case cell_id
+        case Z_dl_earfcn
+        case monthly_rx_bytes
+        case monthly_tx_bytes
+        case monthly_time
+        case network_provider
+        case network_type
+        case realtime_rx_thrpt
+        case realtime_tx_thrpt
+        case wan_ipaddr
+        case ppp_status
+        case lan_ipaddr
+        case lan_netmask
+        case dhcpEnabled
+        case mac_address
+        case imei
+        case cr_version
+        case hardware_version
+        case msisdn
+        case sms_unread_num
+        case wifi_access_sta_num
+        case net_select
+        case ip_addr_web
+        case wa_version
+        case realtime_rx_bytes
+        case realtime_tx_bytes
+        case result
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.lte_rsrp = container.decodeLossyString(forKey: .lte_rsrp)
+        self.sinr = container.decodeLossyString(forKey: .sinr)
+        self.cell_id = container.decodeLossyString(forKey: .cell_id)
+        self.Z_dl_earfcn = container.decodeLossyString(forKey: .Z_dl_earfcn)
+        self.monthly_rx_bytes = container.decodeLossyString(forKey: .monthly_rx_bytes)
+        self.monthly_tx_bytes = container.decodeLossyString(forKey: .monthly_tx_bytes)
+        self.monthly_time = container.decodeLossyString(forKey: .monthly_time)
+        self.network_provider = container.decodeLossyString(forKey: .network_provider)
+        self.network_type = container.decodeLossyString(forKey: .network_type)
+        self.realtime_rx_thrpt = container.decodeLossyString(forKey: .realtime_rx_thrpt)
+        self.realtime_tx_thrpt = container.decodeLossyString(forKey: .realtime_tx_thrpt)
+        self.wan_ipaddr = container.decodeLossyString(forKey: .wan_ipaddr)
+        self.ppp_status = container.decodeLossyString(forKey: .ppp_status)
+        self.lan_ipaddr = container.decodeLossyString(forKey: .lan_ipaddr)
+        self.lan_netmask = container.decodeLossyString(forKey: .lan_netmask)
+        self.dhcpEnabled = container.decodeLossyString(forKey: .dhcpEnabled)
+        self.mac_address = container.decodeLossyString(forKey: .mac_address)
+        self.imei = container.decodeLossyString(forKey: .imei)
+        self.cr_version = container.decodeLossyString(forKey: .cr_version)
+        self.hardware_version = container.decodeLossyString(forKey: .hardware_version)
+        self.msisdn = container.decodeLossyString(forKey: .msisdn)
+        self.sms_unread_num = container.decodeLossyString(forKey: .sms_unread_num)
+        self.wifi_access_sta_num = container.decodeLossyString(forKey: .wifi_access_sta_num)
+        self.net_select = container.decodeLossyString(forKey: .net_select)
+        self.ip_addr_web = container.decodeLossyString(forKey: .ip_addr_web)
+        self.wa_version = container.decodeLossyString(forKey: .wa_version)
+        self.realtime_rx_bytes = container.decodeLossyString(forKey: .realtime_rx_bytes)
+        self.realtime_tx_bytes = container.decodeLossyString(forKey: .realtime_tx_bytes)
+        self.result = container.decodeLossyString(forKey: .result)
+    }
+
     public var rsrpValue: Int? {
         guard let s = lte_rsrp, let val = Int(s) else { return nil }
         return val
@@ -153,5 +218,49 @@ public struct RouterData: Codable, Sendable {
         if let lan = lan_ipaddr, !lan.isEmpty { return lan }
         if let web = ip_addr_web, !web.isEmpty { return web }
         return "--"
+    }
+
+    /// True when the decoded payload contains no provider or core device/cellular fields,
+    /// indicating an empty unauthenticated response rather than a connected router omitting `network_provider`.
+    public var looksUnauthenticated: Bool {
+        let fields: [String?] = [
+            network_provider,
+            hardware_version,
+            cr_version,
+            wa_version,
+            network_type,
+            ppp_status,
+            cell_id,
+            lte_rsrp,
+            wan_ipaddr,
+            lan_ipaddr,
+            imei
+        ]
+        return fields.allSatisfy { value in
+            value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+        }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func decodeLossyString(forKey key: Key) -> String? {
+        guard contains(key) else { return nil }
+        if (try? decodeNil(forKey: key)) == true {
+            return nil
+        }
+        if let stringValue = try? decode(String.self, forKey: key) {
+            return stringValue
+        }
+        if let boolValue = try? decode(Bool.self, forKey: key) {
+            return boolValue ? "true" : "false"
+        }
+        if let intValue = try? decode(Int64.self, forKey: key) {
+            return String(intValue)
+        }
+        if let doubleValue = try? decode(Double.self, forKey: key) {
+            return doubleValue.isFinite ? String(doubleValue) : nil
+        }
+        // Unexpected nested objects or arrays decode as nil instead of failing the whole payload.
+        return nil
     }
 }
