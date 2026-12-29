@@ -56,4 +56,35 @@ public enum Formatters {
             return String(format: "%02ds", secs)
         }
     }
+
+    /// Returns a trimmed value or `fallback` when the telemetry field is nil or whitespace-only.
+    public static func displayText(_ value: String?, fallback: String = "--") -> String {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return fallback
+        }
+        return trimmed
+    }
+
+    /// Returns the radio/network type label without fabricating a default generation like "4G" or "LTE".
+    public static func networkTypeLabel(_ value: String?, fallback: String = "--") -> String {
+        displayText(value, fallback: fallback)
+    }
+
+    /// Builds a Turkish window label for sparklines and MIN/AVG/MAX summaries over recent successful samples.
+    public static func sampleWindowLabel(count: Int, maxSamples: Int = 50) -> String {
+        let clampedCount = max(0, min(count, maxSamples))
+        guard clampedCount > 0 else {
+            return "Son \(maxSamples) örnek"
+        }
+        return "Son \(maxSamples) örnek (\(clampedCount)/\(maxSamples))"
+    }
+
+    /// Builds the menu bar status label without inventing a default radio type when missing.
+    public static func menuBarStatusLabel(networkType: String?, sinr: Double?, cellId: String?) -> String {
+        let net = networkTypeLabel(networkType, fallback: "--")
+        let snr = sinr.map { String(format: "%.1f dB", $0) } ?? "-- dB"
+        let cid = displayText(cellId, fallback: "--")
+        return "🌐 \(net)   ⚡ \(snr)   📍 CID \(cid)"
+    }
 }

@@ -59,13 +59,17 @@ public struct SparklineView: View {
                     )
                 }
             } else {
-                VStack {
-                    Spacer()
+                ZStack {
                     Rectangle()
                         .fill(Color.secondary.opacity(0.15))
                         .frame(height: 1)
-                    Spacer()
+                    Text(points.isEmpty ? "Henüz örnek yok" : "Grafik için en az 2 örnek gerekli")
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                        .background(Color(nsColor: .controlBackgroundColor).opacity(0.85))
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(height: 38)

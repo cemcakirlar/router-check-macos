@@ -88,6 +88,11 @@ public struct SignalCardView: View {
                         statRow(label: "MIN", val: rsrpStats.min)
                         statRow(label: "AVG", val: rsrpStats.avg)
                         statRow(label: "MAX", val: rsrpStats.max)
+                        Text(Formatters.sampleWindowLabel(count: store.rsrpHistory.count))
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
                     }
                     .padding(.top, 2)
                 }
@@ -122,6 +127,11 @@ public struct SignalCardView: View {
                         statRow(label: "MIN", val: sinrStats.min)
                         statRow(label: "AVG", val: sinrStats.avg)
                         statRow(label: "MAX", val: sinrStats.max)
+                        Text(Formatters.sampleWindowLabel(count: store.sinrHistory.count))
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
                     }
                     .padding(.top, 2)
                 }

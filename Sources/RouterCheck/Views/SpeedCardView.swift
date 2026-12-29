@@ -99,6 +99,11 @@ public struct SpeedCardView: View {
                         statRow(label: "MIN", val: dlStats.min)
                         statRow(label: "AVG", val: dlStats.avg)
                         statRow(label: "MAX", val: dlStats.max)
+                        Text(Formatters.sampleWindowLabel(count: store.dlHistory.count))
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
                     }
                     .padding(.top, 2)
                 }
@@ -138,6 +143,11 @@ public struct SpeedCardView: View {
                         statRow(label: "MIN", val: ulStats.min)
                         statRow(label: "AVG", val: ulStats.avg)
                         statRow(label: "MAX", val: ulStats.max)
+                        Text(Formatters.sampleWindowLabel(count: store.ulHistory.count))
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
                     }
                     .padding(.top, 2)
                 }
@@ -152,7 +162,7 @@ public struct SpeedCardView: View {
                     Text("Oturum DL:")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text(Formatters.formatBytes(store.routerData?.sessionRxBytes ?? 0))
+                    Text(Formatters.formatBytes(store.routerData?.sessionRxBytes))
                         .font(.caption)
                         .fontWeight(.semibold)
                 }
@@ -163,7 +173,7 @@ public struct SpeedCardView: View {
                     Text("Oturum UL:")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text(Formatters.formatBytes(store.routerData?.sessionTxBytes ?? 0))
+                    Text(Formatters.formatBytes(store.routerData?.sessionTxBytes))
                         .font(.caption)
                         .fontWeight(.semibold)
                 }

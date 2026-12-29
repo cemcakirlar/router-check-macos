@@ -45,15 +45,11 @@ struct RouterCheckApp: App {
                 return "🔴 Çevrimdışı"
             }
         }
-        let net = (data.network_type?.isEmpty == false) ? data.network_type! : "4G"
-        let snr: String
-        if let sinrVal = data.sinrValue {
-            snr = String(format: "%.1f dB", sinrVal)
-        } else {
-            snr = "-- dB"
-        }
-        let cid = (data.cell_id?.isEmpty == false) ? data.cell_id! : "--"
-        return "🌐 \(net)   ⚡ \(snr)   📍 CID \(cid)"
+        return Formatters.menuBarStatusLabel(
+            networkType: data.network_type,
+            sinr: data.sinrValue,
+            cellId: data.cell_id
+        )
     }
 
     var body: some Scene {

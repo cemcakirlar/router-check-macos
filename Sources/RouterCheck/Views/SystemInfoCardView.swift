@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 public struct SystemInfoCardView: View {
     @Bindable public var store: RouterStore
@@ -21,11 +22,21 @@ public struct SystemInfoCardView: View {
                     .font(.headline)
                     .foregroundColor(.primary)
                 Spacer()
-                if let provider = data?.network_provider, !provider.isEmpty {
+                if let provider = data?.network_provider, !provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(provider)
                         .font(.caption)
                         .fontWeight(.semibold)
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(provider)
+                        .textSelection(.enabled)
+                        .contextMenu {
+                            Button("Kopyala") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(provider, forType: .string)
+                            }
+                        }
                 }
             }
 
@@ -70,12 +81,12 @@ public struct SystemInfoCardView: View {
 
             // System details grid
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                infoRow(label: "Cihaz / HW", value: data?.hardware_version ?? "--")
-                infoRow(label: "Yazılım / FW", value: data?.cr_version ?? (data?.wa_version ?? "--"))
-                infoRow(label: "IMEI", value: data?.imei ?? "--")
-                infoRow(label: "MSISDN", value: data?.msisdn ?? "--")
-                infoRow(label: "Okunmamış SMS", value: data?.sms_unread_num ?? "0")
-                infoRow(label: "Seçili Şebeke", value: data?.net_select ?? "--")
+                infoRow(label: "Cihaz / HW", value: Formatters.displayText(data?.hardware_version))
+                infoRow(label: "Yazılım / FW", value: Formatters.displayText(data?.cr_version ?? data?.wa_version))
+                infoRow(label: "IMEI", value: Formatters.displayText(data?.imei))
+                infoRow(label: "MSISDN", value: Formatters.displayText(data?.msisdn))
+                infoRow(label: "Okunmamış SMS", value: Formatters.displayText(data?.sms_unread_num))
+                infoRow(label: "Seçili Şebeke", value: Formatters.displayText(data?.net_select))
             }
         }
         .padding(16)
@@ -91,15 +102,27 @@ public struct SystemInfoCardView: View {
     }
 
     private func infoRow(label: String, value: String) -> some View {
-        HStack {
+        HStack(spacing: 6) {
             Text(label)
                 .font(.caption)
                 .foregroundColor(.secondary)
-            Spacer()
+                .layoutPriority(1)
+            Spacer(minLength: 4)
             Text(value)
                 .font(.caption)
                 .fontWeight(.medium)
                 .lineLimit(1)
+                .truncationMode(.middle)
+                .help(value)
+                .textSelection(.enabled)
+                .contextMenu {
+                    if value != "--" {
+                        Button("Kopyala") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(value, forType: .string)
+                        }
+                    }
+                }
         }
     }
 }
