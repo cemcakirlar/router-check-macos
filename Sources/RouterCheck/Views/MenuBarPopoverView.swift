@@ -127,8 +127,8 @@ public struct MenuBarPopoverView: View {
                 .padding(6)
                 .background(Color.primary.opacity(0.06))
                 .clipShape(Circle())
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
-                .help("Anlık veriyi yenile")
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange || store.isLoggedOut)
+                .help(store.isLoggedOut ? "Yenilemek için önce giriş yapın" : "Anlık veriyi yenile")
             }
 
             // Recovery banner if active or finished
