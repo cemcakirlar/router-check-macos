@@ -96,7 +96,6 @@ public struct HeaderView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .frame(maxWidth: 200, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Color(nsColor: .controlBackgroundColor).opacity(0.8))
