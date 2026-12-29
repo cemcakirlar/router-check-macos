@@ -290,4 +290,141 @@ final class RouterStoreLogoutTests: XCTestCase {
         }
         XCTAssertFalse(store.isLoggedOut)
     }
+
+    // MARK: - In-flight refresh during logout
+
+    func testInFlightNotLoggedInRefreshDuringLogoutDoesNotAutoLoginOrWriteStaleState() async {
+        let client = MockRouterClient()
+        await client.setTelemetry(telemetry())
+        let store = makeStore(client: client)
+
+        await store.refresh()
+        XCTAssertEqual(store.status, .connected)
+        XCTAssertNotNil(store.routerData)
+
+        let fetchGate = AsyncGate()
+        let fetchSignal = AsyncSignal()
+        let logoutGate = AsyncGate()
+        let logoutSignal = AsyncSignal()
+        await client.setFetchZTEError(.notLoggedIn)
+        await client.setGate(fetchGate, for: "fetch:default")
+        await client.setSignal(fetchSignal, for: "fetch:default")
+        await client.setGate(logoutGate, for: "logout")
+        await client.setSignal(logoutSignal, for: "logout")
+
+        let refreshTask = Task { await store.refresh() }
+        await fetchSignal.wait()
+
+        let logoutTask = Task { await store.logout() }
+        await logoutSignal.wait()
+
+        // Release fetch while logout is still awaiting client.logout().
+        await fetchGate.open()
+        await refreshTask.value
+
+        let eventsDuringLogout = await client.recordedEvents()
+        XCTAssertEqual(eventsDuringLogout.filter { $0 == "login" }.count, 0)
+
+        await logoutGate.open()
+        await logoutTask.value
+
+        XCTAssertTrue(store.isLoggedOut)
+        XCTAssertEqual(store.status, .offline)
+        XCTAssertNil(store.routerData)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.lastRefreshFailed)
+        let eventsAfter = await client.recordedEvents()
+        XCTAssertEqual(eventsAfter.filter { $0 == "login" }.count, 0)
+    }
+
+    func testInFlightEmptyProviderRefreshDuringLogoutDoesNotAutoLoginOrWriteStaleState() async {
+        let client = MockRouterClient()
+        await client.setTelemetry(telemetry())
+        let store = makeStore(client: client)
+
+        await store.refresh()
+        XCTAssertEqual(store.status, .connected)
+
+        let fetchGate = AsyncGate()
+        let fetchSignal = AsyncSignal()
+        let logoutGate = AsyncGate()
+        let logoutSignal = AsyncSignal()
+        await client.setTelemetry(telemetry(provider: ""))
+        await client.setGate(fetchGate, for: "fetch:default")
+        await client.setSignal(fetchSignal, for: "fetch:default")
+        await client.setGate(logoutGate, for: "logout")
+        await client.setSignal(logoutSignal, for: "logout")
+
+        let refreshTask = Task { await store.refresh() }
+        await fetchSignal.wait()
+
+        let logoutTask = Task { await store.logout() }
+        await logoutSignal.wait()
+
+        // Release fetch returning empty network_provider while logout is still in flight.
+        await fetchGate.open()
+        await refreshTask.value
+
+        let eventsDuringLogout = await client.recordedEvents()
+        XCTAssertEqual(eventsDuringLogout.filter { $0 == "login" }.count, 0)
+
+        await logoutGate.open()
+        await logoutTask.value
+
+        XCTAssertTrue(store.isLoggedOut)
+        XCTAssertEqual(store.status, .offline)
+        XCTAssertNil(store.routerData)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.lastRefreshFailed)
+        let eventsAfter = await client.recordedEvents()
+        XCTAssertEqual(eventsAfter.filter { $0 == "login" }.count, 0)
+    }
+
+    func testFailedLogoutDuringInFlightRefreshKeepsStateNeutralAndPreservesAutoRefresh() async {
+        let client = MockRouterClient()
+        await client.setTelemetry(telemetry())
+        let store = makeStore(client: client)
+
+        store.startPolling()
+        await waitFor("initial poll refresh") {
+            store.status == .connected && !store.isRefreshing
+        }
+        let originalData = store.routerData
+        XCTAssertTrue(store.autoRefresh)
+
+        let fetchGate = AsyncGate()
+        let fetchSignal = AsyncSignal()
+        let logoutGate = AsyncGate()
+        let logoutSignal = AsyncSignal()
+        await client.setFetchZTEError(.notLoggedIn)
+        await client.setLogoutZTEError(.networkError("offline"))
+        await client.setGate(fetchGate, for: "fetch:default")
+        await client.setSignal(fetchSignal, for: "fetch:default")
+        await client.setGate(logoutGate, for: "logout")
+        await client.setSignal(logoutSignal, for: "logout")
+
+        let refreshTask = Task { await store.refresh() }
+        await fetchSignal.wait()
+
+        let logoutTask = Task { await store.logout() }
+        await logoutSignal.wait()
+
+        await fetchGate.open()
+        await refreshTask.value
+
+        await logoutGate.open()
+        await logoutTask.value
+
+        XCTAssertFalse(store.isLoggedOut)
+        XCTAssertTrue(store.autoRefresh)
+        XCTAssertEqual(store.status, .connected)
+        XCTAssertEqual(store.routerData?.network_provider, originalData?.network_provider)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.lastRefreshFailed)
+        XCTAssertTrue(store.actionFeedback?.isError == true)
+        XCTAssertFalse(store.isRefreshing)
+        XCTAssertNil(store.activeAction)
+        let eventsAfter = await client.recordedEvents()
+        XCTAssertEqual(eventsAfter.filter { $0 == "login" }.count, 0)
+    }
 }

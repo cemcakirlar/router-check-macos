@@ -430,8 +430,8 @@ public final class RouterStore {
             } catch ZTEError.notLoggedIn {
                 // Needs authentication
                 if stopIfStaleOrCancelled() { return }
-                if isLoggedOut {
-                    status = .offline
+                if isLoggedOut || activeAction == .logout {
+                    if isLoggedOut { status = .offline }
                     return
                 }
                 status = .loggingIn
@@ -443,8 +443,8 @@ public final class RouterStore {
 
             // Verify if authentication was required (e.g. empty network_provider on MF286R)
             if data.network_provider == nil || data.network_provider?.isEmpty == true {
-                if isLoggedOut {
-                    status = .offline
+                if isLoggedOut || activeAction == .logout {
+                    if isLoggedOut { status = .offline }
                     return
                 }
                 status = .loggingIn
@@ -671,12 +671,30 @@ public final class RouterStore {
         defer {
             activeAction = nil
         }
+        // Invalidate and cancel any in-flight refresh/polling before awaiting client.logout()
+        // so it cannot trigger automatic re-login or write stale state while logout is in flight.
+        let wasAutoRefresh = autoRefresh
+        refreshGeneration &+= 1
+        let previousPolling = pollingTask
+        pollingTask = nil
+        let previousRefresh = inFlightRefreshTask
+        previousPolling?.cancel()
+        previousRefresh?.cancel()
+
         do {
             try await client.logout()
-            if Task.isCancelled { return }
-            let wasAutoRefresh = autoRefresh
-            refreshGeneration &+= 1
+            if Task.isCancelled {
+                await previousPolling?.value
+                await previousRefresh?.value
+                activeAction = nil
+                if wasAutoRefresh && !isLoggedOut && !isRecoveryOperationActive && !isReconfiguringAfterSettingsChange {
+                    restartPollingTimer()
+                }
+                return
+            }
             await stopPollingAndWait()
+            await previousPolling?.value
+            await previousRefresh?.value
             self.isLoggedOut = true
             self.resumeAutoRefreshAfterLogin = wasAutoRefresh
             self.routerData = nil
@@ -690,8 +708,16 @@ public final class RouterStore {
             self.lastRefreshFailed = false
             actionFeedback = .success("Çıkış yapıldı. Otomatik yenileme durduruldu ve yerel veriler temizlendi.")
         } catch {
-            if Self.isCancellationError(error) || Task.isCancelled { return }
-            actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
+            let isCancelled = Self.isCancellationError(error) || Task.isCancelled
+            if !isCancelled {
+                actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
+            }
+            await previousPolling?.value
+            await previousRefresh?.value
+            activeAction = nil
+            if wasAutoRefresh && !isLoggedOut && !isRecoveryOperationActive && !isReconfiguringAfterSettingsChange {
+                restartPollingTimer()
+            }
         }
     }
 
