@@ -1,7 +1,9 @@
 import SwiftUI
+import AppKit
 
 public struct SignalCardView: View {
     @Bindable public var store: RouterStore
+    @State private var copyFeedback = CopyFeedbackState()
 
     public init(store: RouterStore) {
         self.store = store
@@ -89,7 +91,7 @@ public struct SignalCardView: View {
                         statRow(label: "AVG", val: rsrpStats.avg)
                         statRow(label: "MAX", val: rsrpStats.max)
                         Text(Formatters.sampleWindowLabel(count: store.rsrpHistory.count))
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
@@ -128,7 +130,7 @@ public struct SignalCardView: View {
                         statRow(label: "AVG", val: sinrStats.avg)
                         statRow(label: "MAX", val: sinrStats.max)
                         Text(Formatters.sampleWindowLabel(count: store.sinrHistory.count))
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
@@ -151,14 +153,25 @@ public struct SignalCardView: View {
                         .fontWeight(.semibold)
                     if !cellId.isEmpty {
                         Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(cellId, forType: .string)
+                            copyCellId(cellId)
                         } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
+                            HStack(spacing: 4) {
+                                Image(systemName: copyFeedback.isCopied ? "checkmark.circle.fill" : "doc.on.doc")
+                                    .font(.caption)
+                                    .foregroundColor(copyFeedback.isCopied ? .green : .secondary)
+                                if copyFeedback.isCopied {
+                                    Text("Kopyalandı")
+                                        .font(.caption2)
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(.green)
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
+                        .help(copyFeedback.isCopied ? "Cell ID panoya kopyalandı" : "Cell ID kopyala")
+                        .accessibilityLabel(copyFeedback.isCopied ? "Cell ID kopyalandı" : "Cell ID kopyala")
+                        .accessibilityHint("Hücre kimliğini panoya kopyalar.")
+                        .accessibilityIdentifier("signal.copyCellId")
                     }
                 }
 
@@ -187,10 +200,28 @@ public struct SignalCardView: View {
         .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
     }
 
+    private func copyCellId(_ value: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        let token = copyFeedback.markCopied(value: value)
+        NSAccessibility.post(
+            element: NSApplication.shared as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: "Cell ID kopyalandı",
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ]
+        )
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            copyFeedback.resetIfCurrent(generation: token)
+        }
+    }
+
     private func statRow(label: String, val: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundColor(.secondary)
             Spacer()
             Text(val)

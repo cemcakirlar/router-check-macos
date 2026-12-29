@@ -64,7 +64,7 @@ public struct SparklineView: View {
                         .fill(Color.secondary.opacity(0.15))
                         .frame(height: 1)
                     Text(points.isEmpty ? "Henüz örnek yok" : "Grafik için en az 2 örnek gerekli")
-                        .font(.system(size: 9))
+                        .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 6)
                         .background(Color(nsColor: .controlBackgroundColor).opacity(0.85))

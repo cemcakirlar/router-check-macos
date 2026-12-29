@@ -105,6 +105,9 @@ public struct HeaderView: View {
                     .stroke(Color.primary.opacity(0.12), lineWidth: 1)
             )
             .help(store.errorMessage ?? store.status.title)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Bağlantı durumu: \(store.status.title)")
+            .accessibilityIdentifier("header.status")
 
             // Cell Recovery Button (Prominently next to status)
             Button {
@@ -123,6 +126,9 @@ public struct HeaderView: View {
             .tint(.orange)
             .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
             .help("Hücre ve bant kaydını sıfırlamak için 3G -> 4G geçişini başlatır")
+            .accessibilityLabel(store.isRecovering ? "Hücre kurtarma sürüyor" : "Hücreyi Kurtar")
+            .accessibilityHint("3G ve 4G geçişi yaparak hücre kaydını yeniler.")
+            .accessibilityIdentifier("header.recovery")
 
             // Auto-refresh & Manual refresh controls
             HStack(spacing: 6) {
@@ -147,6 +153,9 @@ public struct HeaderView: View {
                 .tint(store.autoRefresh ? .orange : .green)
                 .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange || store.isLoggedOut)
                 .help(store.isLoggedOut ? "Otomatik yenileme için tekrar giriş yapın" : (store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat"))
+                .accessibilityLabel(store.autoRefresh ? "Otomatik yenilemeyi durdur" : "Otomatik yenilemeyi başlat")
+                .accessibilityHint("Düzenli router yoklamasını açar veya kapatır.")
+                .accessibilityIdentifier("header.autoRefresh")
 
                 Button {
                     Task { await store.refresh() }
@@ -162,6 +171,9 @@ public struct HeaderView: View {
                 .buttonStyle(.bordered)
                 .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange || store.isLoggedOut)
                 .help(store.isLoggedOut ? "Yenilemek için önce giriş yapın" : "Şimdi Yenile")
+                .accessibilityLabel("Şimdi Yenile")
+                .accessibilityHint("Router verilerini hemen günceller.")
+                .accessibilityIdentifier("header.refresh")
             }
             .padding(4)
             .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
@@ -178,6 +190,9 @@ public struct HeaderView: View {
                 .buttonStyle(.bordered)
                 .disabled(isSettingsBlocked)
                 .help(isSettingsBlocked ? "İşlem sürerken ayarlar açılamaz." : "Ayarlar")
+                .accessibilityLabel("Ayarlar")
+                .accessibilityHint("Router adresi, şifre ve uygulama ayarlarını açar.")
+                .accessibilityIdentifier("header.settings")
 
                 if store.status == .connected {
                     Button {
@@ -189,6 +204,9 @@ public struct HeaderView: View {
                     .buttonStyle(.bordered)
                     .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                     .help("Çıkış yap (otomatik yenilemeyi durdurur ve yerel verileri temizler)")
+                    .accessibilityLabel("Çıkış Yap")
+                    .accessibilityHint("Router oturumunu kapatır, otomatik yenilemeyi durdurur ve yerel verileri temizler.")
+                    .accessibilityIdentifier("header.logout")
                 } else {
                     Button {
                         Task { await store.login() }
@@ -200,6 +218,9 @@ public struct HeaderView: View {
                     .tint(.blue)
                     .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
                     .help("Giriş Yap")
+                    .accessibilityLabel("Giriş Yap")
+                    .accessibilityHint("Kayıtlı bilgilerle router oturumu açar.")
+                    .accessibilityIdentifier("header.login")
                 }
             }
         }

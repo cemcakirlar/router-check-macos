@@ -172,6 +172,9 @@ public struct MenuBarPopoverView: View {
                 .clipShape(Circle())
                 .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange || store.isLoggedOut)
                 .help(store.isLoggedOut ? "Yenilemek için önce giriş yapın" : "Anlık veriyi yenile")
+                .accessibilityLabel("Anlık veriyi yenile")
+                .accessibilityHint("Router telemetri verilerini hemen günceller.")
+                .accessibilityIdentifier("popover.refresh")
             }
 
             // Recovery banner if active or finished
@@ -199,6 +202,7 @@ public struct MenuBarPopoverView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
                         .disabled(store.isRecoveryCleanupRetrying)
+                        .accessibilityIdentifier("popover.recoveryRetry")
                     }
                 }
                 .padding(8)
@@ -226,6 +230,8 @@ public struct MenuBarPopoverView: View {
                     }
                     .font(.caption2)
                     .buttonStyle(.bordered)
+                    .accessibilityLabel("Bildirimi kapat")
+                    .accessibilityIdentifier("popover.dismissFeedback")
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,6 +291,7 @@ public struct MenuBarPopoverView: View {
                         .buttonStyle(.bordered)
                         .font(.caption)
                         .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
+                        .accessibilityIdentifier("popover.retry")
 
                         Button("Ayarlar") {
                             openSettingsInMainWindow()
@@ -292,12 +299,14 @@ public struct MenuBarPopoverView: View {
                         .buttonStyle(.bordered)
                         .font(.caption)
                         .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+                        .accessibilityIdentifier("popover.settings")
 
                         Button("Ana Pencere") {
                             openMainWindow()
                         }
                         .buttonStyle(.borderedProminent)
                         .font(.caption)
+                        .accessibilityIdentifier("popover.openMainWindow")
                     }
                 }
                 .padding(.vertical, 16)
@@ -414,6 +423,7 @@ public struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.link)
                 .font(.caption)
+                .accessibilityIdentifier("popover.footerMainWindow")
 
                 Text("·").foregroundStyle(.secondary)
 
@@ -423,6 +433,7 @@ public struct MenuBarPopoverView: View {
                 .buttonStyle(.link)
                 .font(.caption)
                 .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+                .accessibilityIdentifier("popover.footerRecovery")
 
                 Spacer()
 
@@ -432,6 +443,8 @@ public struct MenuBarPopoverView: View {
                 .buttonStyle(.link)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .accessibilityLabel("Uygulamadan çıkış")
+                .accessibilityIdentifier("popover.quit")
             }
         }
         .padding(14)

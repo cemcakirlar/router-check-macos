@@ -61,6 +61,7 @@ public struct CellRecoveryBannerView: View {
                             .fontWeight(.medium)
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier("recovery.abort")
                 } else if store.recoveryStep == .cleanupFailed {
                     Button {
                         Task { await store.retryRecoveryCleanup() }
@@ -72,6 +73,7 @@ public struct CellRecoveryBannerView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
                     .disabled(store.isRecoveryCleanupRetrying)
+                    .accessibilityIdentifier("recovery.retryCleanup")
                 } else {
                     Button {
                         store.dismissRecovery()
@@ -80,6 +82,8 @@ public struct CellRecoveryBannerView: View {
                             .font(.caption2)
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityLabel("Kurtarma bildirimini kapat")
+                    .accessibilityIdentifier("recovery.dismiss")
                 }
             }
 
@@ -106,10 +110,10 @@ public struct CellRecoveryBannerView: View {
 
                 // Step pills
                 HStack(spacing: 6) {
-                    stepBadge(title: "1. Bağlantı Kes", isActive: store.recoveryProgress >= 0.1, isDone: store.recoveryProgress >= 0.3)
-                    stepBadge(title: "2. 3G Modu", isActive: store.recoveryProgress >= 0.35, isDone: store.recoveryProgress >= 0.6)
-                    stepBadge(title: "3. 4G/Oto", isActive: store.recoveryProgress >= 0.65, isDone: store.recoveryProgress >= 0.85)
-                    stepBadge(title: "4. Bağlan", isActive: store.recoveryProgress >= 0.9, isDone: store.recoveryProgress >= 1.0)
+                    stepBadge(index: 1, title: "1. Bağlantı Kes", isActive: store.recoveryProgress >= 0.1, isDone: store.recoveryProgress >= 0.3)
+                    stepBadge(index: 2, title: "2. 3G Modu", isActive: store.recoveryProgress >= 0.35, isDone: store.recoveryProgress >= 0.6)
+                    stepBadge(index: 3, title: "3. 4G/Oto", isActive: store.recoveryProgress >= 0.65, isDone: store.recoveryProgress >= 0.85)
+                    stepBadge(index: 4, title: "4. Bağlan", isActive: store.recoveryProgress >= 0.9, isDone: store.recoveryProgress >= 1.0)
                 }
             }
         }
@@ -125,16 +129,16 @@ public struct CellRecoveryBannerView: View {
         .shadow(color: accentColor.opacity(0.1), radius: 6, x: 0, y: 2)
     }
 
-    private func stepBadge(title: String, isActive: Bool, isDone: Bool) -> some View {
+    private func stepBadge(index: Int, title: String, isActive: Bool, isDone: Bool) -> some View {
         HStack(spacing: 3) {
             if isDone {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundColor(.green)
             }
             Text(title)
-                .font(.system(size: 9, weight: isActive ? .semibold : .regular))
-                .foregroundColor(isDone ? .primary : (isActive ? accentColor : .secondary.opacity(0.6)))
+                .font(.system(size: 11, weight: isActive ? .semibold : .regular))
+                .foregroundColor(isDone ? .primary : (isActive ? accentColor : .secondary.opacity(0.7)))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
@@ -143,5 +147,8 @@ public struct CellRecoveryBannerView: View {
                 .fill(isActive ? accentColor.opacity(0.12) : Color.primary.opacity(0.04))
         )
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(isDone ? "tamamlandı" : (isActive ? "sürüyor" : "bekliyor"))")
+        .accessibilityIdentifier("recovery.step.\(index)")
     }
 }

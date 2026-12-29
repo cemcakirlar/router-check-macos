@@ -100,7 +100,7 @@ public struct SpeedCardView: View {
                         statRow(label: "AVG", val: dlStats.avg)
                         statRow(label: "MAX", val: dlStats.max)
                         Text(Formatters.sampleWindowLabel(count: store.dlHistory.count))
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
@@ -144,7 +144,7 @@ public struct SpeedCardView: View {
                         statRow(label: "AVG", val: ulStats.avg)
                         statRow(label: "MAX", val: ulStats.max)
                         Text(Formatters.sampleWindowLabel(count: store.ulHistory.count))
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .help("Son 50 başarılı örnek üzerinden hesaplanır (başarısız yenilemeler eklenmez).")
@@ -194,7 +194,7 @@ public struct SpeedCardView: View {
     private func statRow(label: String, val: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundColor(.secondary)
             Spacer()
             Text(val)

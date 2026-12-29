@@ -26,13 +26,29 @@ public enum SignalGrade: String, Sendable {
     public var color: Color {
         switch self {
         case .excellent:
-            return Color(red: 0.18, green: 0.84, blue: 0.45) // Vibrant Green
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? NSColor(red: 0.18, green: 0.84, blue: 0.45, alpha: 1.0)
+                    : NSColor(red: 0.09, green: 0.54, blue: 0.25, alpha: 1.0)
+            })
         case .good:
-            return Color(red: 0.0, green: 0.78, blue: 0.99)  // Vibrant Cyan
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? NSColor(red: 0.0, green: 0.78, blue: 0.99, alpha: 1.0)
+                    : NSColor(red: 0.0, green: 0.44, blue: 0.68, alpha: 1.0)
+            })
         case .fair:
-            return Color(red: 0.98, green: 0.75, blue: 0.18) // Amber
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? NSColor(red: 0.98, green: 0.75, blue: 0.18, alpha: 1.0)
+                    : NSColor(red: 0.66, green: 0.42, blue: 0.0, alpha: 1.0)
+            })
         case .poor:
-            return Color(red: 0.96, green: 0.26, blue: 0.35) // Neon Red/Rose
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? NSColor(red: 0.96, green: 0.26, blue: 0.35, alpha: 1.0)
+                    : NSColor(red: 0.76, green: 0.12, blue: 0.20, alpha: 1.0)
+            })
         case .unknown:
             return Color.secondary
         }

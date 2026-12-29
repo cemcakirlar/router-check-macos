@@ -51,6 +51,10 @@ public struct SettingsSheetView: View {
                         .font(.title3)
                 }
                 .buttonStyle(.plain)
+                .help("Ayarları kapat")
+                .accessibilityLabel("Ayarları kapat")
+                .accessibilityHint("Kaydedilmemiş değişiklikleri iptal edip pencereyi kapatır.")
+                .accessibilityIdentifier("settings.close")
             }
 
             Divider()
@@ -60,6 +64,7 @@ public struct SettingsSheetView: View {
                     TextField("Router IP / Host", text: $routerIp)
                         .textFieldStyle(.roundedBorder)
                         .help(hostFormatHelp)
+                        .accessibilityIdentifier("settings.host")
 
                     if let hostValidationError {
                         Text(hostValidationError)
@@ -76,6 +81,7 @@ public struct SettingsSheetView: View {
 
                     SecureField("Router Şifresi", text: $routerPassword)
                         .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("settings.password")
                 }
 
                 Section("Yoklama & Yenileme Aralığı") {
@@ -86,9 +92,13 @@ public struct SettingsSheetView: View {
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 70)
                                 .labelsHidden()
+                                .accessibilityLabel("Yoklama aralığı (dakika)")
+                                .accessibilityIdentifier("settings.interval")
 
                             Stepper("", value: $refreshIntervalMinutes, in: AppConfig.minimumRefreshIntervalMinutes...AppConfig.maximumRefreshIntervalMinutes)
                                 .labelsHidden()
+                                .accessibilityLabel("Yoklama aralığı adımları")
+                                .accessibilityIdentifier("settings.intervalStepper")
 
                             Text("dakika")
                                 .foregroundColor(.secondary)
@@ -106,6 +116,7 @@ public struct SettingsSheetView: View {
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                                 .tint(refreshIntervalMinutes == mins ? .accentColor : .secondary)
+                                .accessibilityIdentifier("settings.preset.\(mins)")
                             }
                             Spacer()
                         }
@@ -152,6 +163,7 @@ public struct SettingsSheetView: View {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("settings.cancel")
 
                 Spacer()
 
@@ -183,6 +195,7 @@ public struct SettingsSheetView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(settingsSaveBlockedReason != nil)
                 .help(settingsSaveBlockedReason ?? "Ayarları kaydet")
+                .accessibilityIdentifier("settings.save")
             }
         }
         .padding(20)

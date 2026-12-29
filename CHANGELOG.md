@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Bug Fixes
+- fix(a11y): add Turkish accessibility labels, hints, and identifiers across key views, raise tiny fonts to readable sizes, improve `SignalGrade` light-mode contrast, and add visible/VoiceOver copy feedback for Cell ID (#16)
 - fix(ui): show `--` instead of fabricated zeros/defaults for missing telemetry, add tooltip/selection/copy for long values, and label sparklines/stats with the `Son 50 örnek` window (#18)
 - fix(ux): sanitize error messages with expandable technical details, constrain header status pill, improve popover states/actions and error colors, add first-run guidance, and add `Cmd+,` Settings shortcut (#14)
 - fix(net): harden telemetry lossy decoding, non-JSON/HTML/session-expiry error mapping, and empty `network_provider` re-login guard (#17)

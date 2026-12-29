@@ -29,11 +29,14 @@ public struct DashboardView: View {
                     }
                     .font(.caption2)
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier("dashboard.configError.settings")
                     Button("Kapat") {
                         store.clearConfigError()
                     }
                     .font(.caption2)
                     .buttonStyle(.bordered)
+                    .accessibilityLabel("Yapılandırma uyarısını kapat")
+                    .accessibilityIdentifier("dashboard.configError.dismiss")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -59,6 +62,8 @@ public struct DashboardView: View {
                     }
                     .font(.caption2)
                     .buttonStyle(.bordered)
+                    .accessibilityLabel("İşlem bildirimini kapat")
+                    .accessibilityIdentifier("dashboard.feedback.dismiss")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -79,6 +84,7 @@ public struct DashboardView: View {
                     .font(.caption2)
                     .buttonStyle(.bordered)
                     .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+                    .accessibilityIdentifier("dashboard.firstRun.settings")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -101,6 +107,7 @@ public struct DashboardView: View {
                         .font(.caption2)
                         .buttonStyle(.bordered)
                         .disabled(store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
+                        .accessibilityIdentifier("dashboard.error.settings")
                         Button(store.isLoggedOut ? "Giriş Yap" : "Tekrar Dene") {
                             Task {
                                 if store.isLoggedOut {
@@ -112,6 +119,7 @@ public struct DashboardView: View {
                         }
                         .font(.caption2)
                         .buttonStyle(.bordered)
+                        .accessibilityIdentifier("dashboard.error.retry")
                     }
 
                     if let detail = store.technicalErrorDetail, !detail.isEmpty {
@@ -129,6 +137,8 @@ public struct DashboardView: View {
                                 }
                                 .font(.caption2)
                                 .buttonStyle(.bordered)
+                                .accessibilityLabel("Teknik ayrıntıları kopyala")
+                                .accessibilityIdentifier("dashboard.error.copyDetail")
                             }
                             .padding(.top, 4)
                         }
