@@ -9,7 +9,7 @@ public struct SettingsSheetView: View {
     @State private var refreshIntervalMinutes: Int = AppConfig.minimumRefreshIntervalMinutes
     @State private var autoRefreshOnStartup: Bool = true
     @State private var showWindowOnStartup: Bool = true
-    @State private var themeMode: String = "system"
+    @State private var themeMode: ThemeMode = .system
     @State private var saveErrorMessage: String?
 
     public init(store: RouterStore) {
@@ -43,7 +43,7 @@ public struct SettingsSheetView: View {
                 Spacer()
                 Button {
                     // Revert live theme change if cancelled
-                    RouterStore.applyThemeMode(store.config.theme_mode)
+                    RouterStore.applyThemeMode(store.config.themeMode)
                     dismiss()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -127,9 +127,9 @@ public struct SettingsSheetView: View {
 
                 Section("Görünüm & Başlangıç Davranışı") {
                     Picker("Görünüm Teması", selection: $themeMode) {
-                        Text("Sistem").tag("system")
-                        Text("Koyu").tag("dark")
-                        Text("Açık").tag("light")
+                        Text("Sistem").tag(ThemeMode.system)
+                        Text("Koyu").tag(ThemeMode.dark)
+                        Text("Açık").tag(ThemeMode.light)
                     }
                     .onChange(of: themeMode) { _, newTheme in
                         RouterStore.applyThemeMode(newTheme)
@@ -159,7 +159,7 @@ public struct SettingsSheetView: View {
 
             HStack {
                 Button("İptal") {
-                    RouterStore.applyThemeMode(store.config.theme_mode)
+                    RouterStore.applyThemeMode(store.config.themeMode)
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -176,13 +176,14 @@ public struct SettingsSheetView: View {
                 }
 
                 Button("Kaydet") {
+                    let visibility: StartupVisibility = showWindowOnStartup ? .visible : .hidden
                     let saved = store.updateConfig(
                         ip: routerIp,
                         password: routerPassword,
                         intervalMinutes: AppConfig.sanitizedRefreshIntervalMinutes(refreshIntervalMinutes),
                         autoRefreshOnStartup: autoRefreshOnStartup,
-                        mainWindowOnStartup: showWindowOnStartup ? "visible" : "hidden",
-                        themeMode: themeMode
+                        mainWindowOnStartup: visibility.rawValue,
+                        themeMode: themeMode.rawValue
                     )
                     if saved {
                         saveErrorMessage = nil
@@ -205,8 +206,8 @@ public struct SettingsSheetView: View {
             routerPassword = store.config.router_password
             refreshIntervalMinutes = store.config.refreshIntervalMinutes
             autoRefreshOnStartup = store.config.auto_refresh_on_startup
-            showWindowOnStartup = (store.config.main_window_on_startup != "hidden")
-            themeMode = store.config.theme_mode
+            showWindowOnStartup = (store.config.startupVisibility != .hidden)
+            themeMode = store.config.themeMode
         }
     }
 }

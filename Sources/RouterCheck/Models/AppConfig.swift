@@ -1,6 +1,19 @@
 import Foundation
 import Darwin
 
+/// Typed appearance preference persisted as `"system"`, `"light"`, or `"dark"`.
+public enum ThemeMode: String, Codable, Sendable, CaseIterable {
+    case system
+    case light
+    case dark
+}
+
+/// Typed startup window visibility persisted as `"visible"` or `"hidden"`.
+public enum StartupVisibility: String, Codable, Sendable, CaseIterable {
+    case visible
+    case hidden
+}
+
 public struct AppConfig: Codable, Sendable, Equatable {
     public static let minimumRefreshIntervalMinutes = 1
     public static let maximumRefreshIntervalMinutes = 1440
@@ -73,6 +86,18 @@ public struct AppConfig: Codable, Sendable, Equatable {
         Double(refreshIntervalMinutes) * 60.0
     }
 
+    /// Typed wrapper around the persisted `theme_mode` string, falling back to `.system`.
+    public var themeMode: ThemeMode {
+        get { ThemeMode(rawValue: theme_mode) ?? .system }
+        set { theme_mode = newValue.rawValue }
+    }
+
+    /// Typed wrapper around the persisted `main_window_on_startup` string, falling back to `.visible`.
+    public var startupVisibility: StartupVisibility {
+        get { StartupVisibility(rawValue: main_window_on_startup) ?? .visible }
+        set { main_window_on_startup = newValue.rawValue }
+    }
+
     /// Clamps a polling interval to the supported 1...1440 minute range.
     public static func sanitizedRefreshIntervalMinutes(_ minutes: Int) -> Int {
         min(max(minutes, minimumRefreshIntervalMinutes), maximumRefreshIntervalMinutes)
@@ -80,7 +105,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
 
     /// Default config file URL under Application Support. Does not create directories.
     public static func defaultConfigURL() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport
             .appendingPathComponent("RouterCheck", isDirectory: true)
             .appendingPathComponent("config.json")

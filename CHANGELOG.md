@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - fix(net): harden telemetry lossy decoding, non-JSON/HTML/session-expiry error mapping, and empty `network_provider` re-login guard (#17)
 - fix(auth): make Logout persistent by stopping auto-refresh, blocking automatic re-login, clearing stale state and errors, adding logout confirmation, and resuming on explicit login or credential change (#13)
 
+### Performance & Refactoring
+- refactor: extract shared `MetricStats` helpers, separate `SignalGrade` domain model from SwiftUI color presentation, remove force unwraps, and add typed `ThemeMode`/`StartupVisibility` config wrappers (#19)
+
 ## [v1.1.0] - 2026-12-28
 
 ### 🐛 Bug Fixes

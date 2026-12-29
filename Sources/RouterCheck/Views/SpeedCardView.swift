@@ -20,31 +20,21 @@ public struct SpeedCardView: View {
     }
 
     private var dlPercentage: Double {
-        guard let speed = dlSpeed, speed > 0 else { return 0 }
-        let peak = max(store.dlHistory.max() ?? 0, 50_000_000)
-        return min(1.0, speed / peak)
+        MetricStats.speedPercentage(for: dlSpeed, history: store.dlHistory, floorPeak: 50_000_000)
     }
 
     private var ulPercentage: Double {
-        guard let speed = ulSpeed, speed > 0 else { return 0 }
-        let peak = max(store.ulHistory.max() ?? 0, 20_000_000)
-        return min(1.0, speed / peak)
+        MetricStats.speedPercentage(for: ulSpeed, history: store.ulHistory, floorPeak: 20_000_000)
     }
 
     private var dlStats: (min: String, avg: String, max: String) {
-        guard !store.dlHistory.isEmpty else { return ("--", "--", "--") }
-        let minVal = store.dlHistory.min() ?? 0
-        let maxVal = store.dlHistory.max() ?? 0
-        let avgVal = store.dlHistory.reduce(0, +) / Double(store.dlHistory.count)
-        return (Formatters.formatSpeed(bps: minVal), Formatters.formatSpeed(bps: avgVal), Formatters.formatSpeed(bps: maxVal))
+        guard let stats = MetricStats.summary(for: store.dlHistory) else { return ("--", "--", "--") }
+        return (Formatters.formatSpeed(bps: stats.min), Formatters.formatSpeed(bps: stats.avg), Formatters.formatSpeed(bps: stats.max))
     }
 
     private var ulStats: (min: String, avg: String, max: String) {
-        guard !store.ulHistory.isEmpty else { return ("--", "--", "--") }
-        let minVal = store.ulHistory.min() ?? 0
-        let maxVal = store.ulHistory.max() ?? 0
-        let avgVal = store.ulHistory.reduce(0, +) / Double(store.ulHistory.count)
-        return (Formatters.formatSpeed(bps: minVal), Formatters.formatSpeed(bps: avgVal), Formatters.formatSpeed(bps: maxVal))
+        guard let stats = MetricStats.summary(for: store.ulHistory) else { return ("--", "--", "--") }
+        return (Formatters.formatSpeed(bps: stats.min), Formatters.formatSpeed(bps: stats.avg), Formatters.formatSpeed(bps: stats.max))
     }
 
     public var body: some View {

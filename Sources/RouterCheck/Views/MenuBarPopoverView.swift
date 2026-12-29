@@ -17,8 +17,7 @@ public struct MenuBarPopoverView: View {
     private var sinrGrade: SignalGrade { SignalGrade.forSinr(sinr) }
 
     private var rsrpPercentage: Double {
-        guard let v = rsrp else { return 0 }
-        return max(0, min(1, Double(v + 120) / 60.0))
+        MetricStats.rsrpPercentage(for: rsrp)
     }
 
     private var formattedTime: String {
@@ -333,7 +332,7 @@ public struct MenuBarPopoverView: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(rsrpGrade.color)
 
-                            Text(rsrp != nil ? "\(rsrp!) dBm" : "--")
+                            Text(rsrp.map { "\($0) dBm" } ?? "--")
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
                         }
                     }
@@ -379,7 +378,7 @@ public struct MenuBarPopoverView: View {
                         title: "İndirme",
                         icon: "arrow.down.circle.fill",
                         valueText: Formatters.formatSpeed(bps: dl),
-                        subtitle: dlMax != nil && dlMax! > 0 ? "Pik: \(Formatters.formatSpeed(bps: dlMax))" : "Aktif Hız",
+                        subtitle: dlMax.flatMap { $0 > 0 ? "Pik: \(Formatters.formatSpeed(bps: $0))" : nil } ?? "Aktif Hız",
                         tintColor: .cyan
                     )
 
@@ -387,14 +386,14 @@ public struct MenuBarPopoverView: View {
                         title: "Yükleme",
                         icon: "arrow.up.circle.fill",
                         valueText: Formatters.formatSpeed(bps: ul),
-                        subtitle: ulMax != nil && ulMax! > 0 ? "Pik: \(Formatters.formatSpeed(bps: ulMax))" : "Aktif Hız",
+                        subtitle: ulMax.flatMap { $0 > 0 ? "Pik: \(Formatters.formatSpeed(bps: $0))" : nil } ?? "Aktif Hız",
                         tintColor: .purple
                     )
 
                     MetricCard(
                         title: "SNR (Kalite)",
                         icon: "bolt.fill",
-                        valueText: sinr != nil ? String(format: "%.1f dB", sinr!) : "--",
+                        valueText: sinr.map { String(format: "%.1f dB", $0) } ?? "--",
                         subtitle: sinrGrade.rawValue,
                         tintColor: sinrGrade.color
                     )
