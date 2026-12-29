@@ -71,8 +71,14 @@ public struct DashboardView: View {
                         .font(.caption)
                         .lineLimit(2)
                     Spacer()
-                    Button("Tekrar Dene") {
-                        Task { await store.refresh() }
+                    Button(store.isLoggedOut ? "Giriş Yap" : "Tekrar Dene") {
+                        Task {
+                            if store.isLoggedOut {
+                                await store.login()
+                            } else {
+                                await store.refresh()
+                            }
+                        }
                     }
                     .font(.caption2)
                     .buttonStyle(.bordered)

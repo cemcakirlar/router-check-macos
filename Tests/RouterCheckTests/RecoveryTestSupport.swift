@@ -122,6 +122,8 @@ actor MockRouterClient: RouterClient {
     private var fetchURLError: URLError?
     private var connectCancellationError = false
     private var connectURLError: URLError?
+    private var loginZTEError: ZTEError?
+    private var logoutZTEError: ZTEError?
     private var onEvent: (@Sendable (String) -> Void)?
     private var gates: [String: AsyncGate] = [:]
     private var signals: [String: AsyncSignal] = [:]
@@ -170,6 +172,14 @@ actor MockRouterClient: RouterClient {
 
     func setConnectURLError(_ error: URLError?) {
         connectURLError = error
+    }
+
+    func setLoginZTEError(_ error: ZTEError?) {
+        loginZTEError = error
+    }
+
+    func setLogoutZTEError(_ error: ZTEError?) {
+        logoutZTEError = error
     }
 
     func setTelemetry(_ data: RouterData) {
@@ -289,10 +299,16 @@ actor MockRouterClient: RouterClient {
 
     func login(password: String) async throws {
         await record("login")
+        if let loginZTEError {
+            throw loginZTEError
+        }
     }
 
     func logout() async throws {
         await record("logout")
+        if let logoutZTEError {
+            throw logoutZTEError
+        }
     }
 
     func updateHost(_ newHost: String) async {

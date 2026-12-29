@@ -142,8 +142,8 @@ public struct HeaderView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(store.autoRefresh ? .orange : .green)
-                .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
-                .help(store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat")
+                .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange || store.isLoggedOut)
+                .help(store.isLoggedOut ? "Otomatik yenileme için tekrar giriş yapın" : (store.autoRefresh ? "Otomatik yoklamayı durdur" : "Otomatik yoklamayı başlat"))
 
                 Button {
                     Task { await store.refresh() }
@@ -157,8 +157,8 @@ public struct HeaderView: View {
                         )
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
-                .help("Şimdi Yenile")
+                .disabled(store.isRefreshing || store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange || store.isLoggedOut)
+                .help(store.isLoggedOut ? "Yenilemek için önce giriş yapın" : "Şimdi Yenile")
             }
             .padding(4)
             .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
@@ -178,14 +178,14 @@ public struct HeaderView: View {
 
                 if store.status == .connected {
                     Button {
-                        Task { await store.logout() }
+                        store.requestLogout(source: .mainWindow)
                     } label: {
                         Image(systemName: "rectangle.portrait.and.arrow.right")
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.bordered)
                     .disabled(store.isRecoveryOperationActive || store.isActionInFlight || store.isReconnectingAfterSettingsChange)
-                    .help("Çıkış Yap")
+                    .help("Çıkış yap (otomatik yenilemeyi durdurur ve yerel verileri temizler)")
                 } else {
                     Button {
                         Task { await store.login() }

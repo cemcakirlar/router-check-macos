@@ -37,6 +37,7 @@ public enum ConfirmationSource: Equatable, Sendable {
 public enum PendingAction: Equatable, Sendable {
     case disconnectPPP
     case startCellRecovery
+    case logout
 
     public var title: String {
         switch self {
@@ -44,6 +45,8 @@ public enum PendingAction: Equatable, Sendable {
             return "PPP bağlantısını kes?"
         case .startCellRecovery:
             return "Hücre kurtarma başlatılsın mı?"
+        case .logout:
+            return "Çıkış yapılsın mı?"
         }
     }
 
@@ -53,6 +56,8 @@ public enum PendingAction: Equatable, Sendable {
             return "İnternet bağlantısı kesilecek; bağlı cihazlar çevrimdışı kalacak."
         case .startCellRecovery:
             return "İnternet bağlantısı geçici olarak kesilecek, router 3G'ye alınıp yeniden 4G/5G'ye bağlanacak."
+        case .logout:
+            return "Router oturumu kapatılacak, otomatik yenileme durdurulacak ve yerel veriler temizlenecek. Tekrar giriş yapana kadar otomatik giriş yapılmayacak."
         }
     }
 
@@ -62,6 +67,8 @@ public enum PendingAction: Equatable, Sendable {
             return "Bağlantıyı Kes"
         case .startCellRecovery:
             return "Başlat"
+        case .logout:
+            return "Çıkış Yap"
         }
     }
 }
@@ -123,6 +130,8 @@ public final class RouterStore {
     /// True after the latest refresh failed; old data remains visible but is marked stale.
     public private(set) var lastRefreshFailed: Bool = false
     public var errorMessage: String?
+    /// True after an explicit logout until the user logs in again or changes credentials.
+    public private(set) var isLoggedOut: Bool = false
 
     /// Explicit freshness of the displayed telemetry, independent of `status`.
     public var dataFreshness: DataFreshness {
@@ -191,6 +200,7 @@ public final class RouterStore {
     private var refreshGeneration: UInt64 = 0
     private var isReconfiguringAfterSettingsChange = false
     private var shouldRefreshAfterDeferredReconnect = false
+    private var resumeAutoRefreshAfterLogin = false
 
     public var colorScheme: ColorScheme? {
         switch config.theme_mode {
@@ -272,7 +282,12 @@ public final class RouterStore {
     // MARK: - Polling Management
 
     public func startPolling() {
+        startPollingLoop(refreshImmediately: true)
+    }
+
+    private func startPollingLoop(refreshImmediately: Bool) {
         guard hasValidRouterHost,
+              !isLoggedOut,
               !isRecoveryOperationActive,
               activeAction == nil,
               !isReconfiguringAfterSettingsChange else { return }
@@ -288,7 +303,7 @@ public final class RouterStore {
             await previousPolling?.value
             await previousRefresh?.value
             guard !Task.isCancelled else { return }
-            await self.runPollingLoop(refreshImmediately: true)
+            await self.runPollingLoop(refreshImmediately: refreshImmediately)
         }
     }
 
@@ -354,6 +369,7 @@ public final class RouterStore {
 
     public func refresh() async {
         guard hasValidRouterHost,
+              !isLoggedOut,
               !isRecoveryOperationActive,
               activeAction == nil,
               !isReconfiguringAfterSettingsChange else { return }
@@ -414,6 +430,10 @@ public final class RouterStore {
             } catch ZTEError.notLoggedIn {
                 // Needs authentication
                 if stopIfStaleOrCancelled() { return }
+                if isLoggedOut || activeAction == .logout {
+                    if isLoggedOut { status = .offline }
+                    return
+                }
                 status = .loggingIn
                 try await client.login(password: config.router_password)
                 if stopIfStaleOrCancelled() { return }
@@ -423,6 +443,10 @@ public final class RouterStore {
 
             // Verify if authentication was required (e.g. empty network_provider on MF286R)
             if data.network_provider == nil || data.network_provider?.isEmpty == true {
+                if isLoggedOut || activeAction == .logout {
+                    if isLoggedOut { status = .offline }
+                    return
+                }
                 status = .loggingIn
                 try await client.login(password: config.router_password)
                 if stopIfStaleOrCancelled() { return }
@@ -503,6 +527,15 @@ public final class RouterStore {
         pendingConfirmation = PendingConfirmation(action: .startCellRecovery, source: source)
     }
 
+    public func requestLogout(source: ConfirmationSource = .mainWindow) {
+        guard hasValidRouterHost,
+              !isRecoveryOperationActive,
+              activeAction == nil,
+              pendingConfirmation == nil,
+              !isReconfiguringAfterSettingsChange else { return }
+        pendingConfirmation = PendingConfirmation(action: .logout, source: source)
+    }
+
     public func cancelPendingConfirmation() {
         pendingConfirmation = nil
         triggerDeferredRefreshIfPossible()
@@ -536,6 +569,8 @@ public final class RouterStore {
             await disconnectPPP()
         case .startCellRecovery:
             await startCellRecovery()
+        case .logout:
+            await logout()
         }
     }
 
@@ -589,6 +624,14 @@ public final class RouterStore {
         }
         inFlightLoginTask = task
         await task.value
+        if !isLoggedOut,
+           resumeAutoRefreshAfterLogin,
+           !isRecoveryOperationActive,
+           activeAction == nil,
+           !isReconfiguringAfterSettingsChange {
+            resumeAutoRefreshAfterLogin = false
+            startPollingLoop(refreshImmediately: false)
+        }
     }
 
     private func performLogin(statusBeforeLogin: ConnectionStatus) async {
@@ -602,6 +645,7 @@ public final class RouterStore {
                 if status == .loggingIn { status = statusBeforeLogin }
                 return
             }
+            isLoggedOut = false
             if !isRecoveryOperationActive {
                 await performTrackedRefresh()
                 if Task.isCancelled {
@@ -627,21 +671,53 @@ public final class RouterStore {
         defer {
             activeAction = nil
         }
+        // Invalidate and cancel any in-flight refresh/polling before awaiting client.logout()
+        // so it cannot trigger automatic re-login or write stale state while logout is in flight.
+        let wasAutoRefresh = autoRefresh
+        refreshGeneration &+= 1
+        let previousPolling = pollingTask
+        pollingTask = nil
+        let previousRefresh = inFlightRefreshTask
+        previousPolling?.cancel()
+        previousRefresh?.cancel()
+
         do {
             try await client.logout()
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                await previousPolling?.value
+                await previousRefresh?.value
+                activeAction = nil
+                if wasAutoRefresh && !isLoggedOut && !isRecoveryOperationActive && !isReconfiguringAfterSettingsChange {
+                    restartPollingTimer()
+                }
+                return
+            }
+            await stopPollingAndWait()
+            await previousPolling?.value
+            await previousRefresh?.value
+            self.isLoggedOut = true
+            self.resumeAutoRefreshAfterLogin = wasAutoRefresh
             self.routerData = nil
             self.status = .offline
+            self.errorMessage = nil
             self.rsrpHistory.removeAll()
             self.sinrHistory.removeAll()
             self.dlHistory.removeAll()
             self.ulHistory.removeAll()
             self.lastUpdate = nil
             self.lastRefreshFailed = false
-            actionFeedback = .success("Çıkış yapıldı.")
+            actionFeedback = .success("Çıkış yapıldı. Otomatik yenileme durduruldu ve yerel veriler temizlendi.")
         } catch {
-            if Self.isCancellationError(error) || Task.isCancelled { return }
-            actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
+            let isCancelled = Self.isCancellationError(error) || Task.isCancelled
+            if !isCancelled {
+                actionFeedback = .error(Self.actionErrorMessage(for: error, fallback: "Çıkış yapılamadı. Lütfen tekrar deneyin."))
+            }
+            await previousPolling?.value
+            await previousRefresh?.value
+            activeAction = nil
+            if wasAutoRefresh && !isLoggedOut && !isRecoveryOperationActive && !isReconfiguringAfterSettingsChange {
+                restartPollingTimer()
+            }
         }
     }
 
@@ -915,6 +991,8 @@ public final class RouterStore {
 
     private func prepareForReconnect() {
         refreshGeneration &+= 1
+        isLoggedOut = false
+        resumeAutoRefreshAfterLogin = false
         isReconfiguringAfterSettingsChange = true
         shouldRefreshAfterDeferredReconnect = false
         routerData = nil
