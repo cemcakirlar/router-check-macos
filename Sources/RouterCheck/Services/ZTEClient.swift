@@ -209,13 +209,111 @@ public actor ZTEClient {
         return (data, bodyString)
     }
 
+    private static let sessionExpiryCodes: Set<String> = [
+        "not_login",
+        "no_auth",
+        "login_required",
+        "session_timeout",
+        "session_expired",
+        "unauthorized"
+    ]
+
+    private static let htmlTagPattern = try? NSRegularExpression(
+        pattern: #"<\s*(!doctype\s+html|html|head|body|title|script|form|meta|div|h[1-6]|p|pre)\b"#,
+        options: [.caseInsensitive]
+    )
+
+    static func isHTMLResponse(_ body: String) -> Bool {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.contains("<") else { return false }
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        return htmlTagPattern?.firstMatch(in: trimmed, range: range) != nil
+    }
+
+    private static func indicatesSessionExpiry(_ text: String) -> Bool {
+        let normalized = text.lowercased()
+        let cues = [
+            "not logged in",
+            "not_login",
+            "no_auth",
+            "login required",
+            "session expired",
+            "session timeout",
+            "session_timeout",
+            "session_expired",
+            "unauthorized",
+            "location.href",
+            "window.location",
+            "top.location",
+            "type=\"password\"",
+            "type='password'",
+            "login_multi_user",
+            "<form"
+        ]
+        if cues.contains(where: { normalized.contains($0) }) {
+            return true
+        }
+        return false
+    }
+
+    private static func sanitizedSnippet(_ body: String, maxLength: Int = 120) -> String {
+        let collapsed = body
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        if collapsed.count <= maxLength {
+            return collapsed
+        }
+        return String(collapsed.prefix(maxLength)) + "…"
+    }
+
+    /// Classifies non-JSON, HTML, plain-text, and JSON session-expiry responses into clear `ZTEError` states.
+    static func classifyTelemetryResponseError(data: Data, body: String) -> ZTEError? {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .decodingError("Router boş yanıt döndürdü.")
+        }
+
+        if let jsonObject = try? JSONSerialization.jsonObject(with: data) {
+            guard let json = jsonObject as? [String: Any] else {
+                return .decodingError("Telemetri yanıtı beklenen JSON nesnesi değil.")
+            }
+            for key in ["result", "error", "error_code"] {
+                if let value = json[key] as? String {
+                    let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if sessionExpiryCodes.contains(normalized) {
+                        return .notLoggedIn
+                    }
+                }
+            }
+            return nil
+        }
+
+        if isHTMLResponse(trimmed) {
+            if indicatesSessionExpiry(trimmed) {
+                return .notLoggedIn
+            }
+            return .decodingError("Router JSON yerine HTML hata yanıtı döndürdü.")
+        }
+
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
+            return .decodingError("Telemetri verisi bozuk JSON nedeniyle çözülemedi.")
+        }
+
+        if indicatesSessionExpiry(trimmed) {
+            return .notLoggedIn
+        }
+
+        return .decodingError("Router JSON yerine düz metin hata yanıtı döndürdü: \(sanitizedSnippet(trimmed))")
+    }
+
     // MARK: - Authentication & Status
 
     public func verifyLoginStatus() async -> Bool {
         let path = "/goform_get_cmd_process?isTest=false&multi_data=1&cmd=hardware_version&_=\(epochMs)"
         do {
             let (data, body) = try await makeRequest(path: path)
-            if body.lowercased().contains("<html") { return false }
+            if Self.isHTMLResponse(body) { return false }
             if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let hw = json["hardware_version"] as? String,
                !hw.isEmpty {
@@ -245,7 +343,11 @@ public actor ZTEClient {
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             resetSession()
-            throw ZTEError.decodingError("Router yanıtı JSON olarak okunamadı: \(body)")
+            if Self.isHTMLResponse(body) {
+                throw ZTEError.decodingError("Router JSON yerine HTML yanıtı döndürdü.")
+            }
+            let snippet = Self.sanitizedSnippet(body)
+            throw ZTEError.decodingError("Router yanıtı JSON olarak okunamadı: \(snippet)")
         }
 
         let resultCode: String? = {
@@ -310,8 +412,8 @@ public actor ZTEClient {
 
         let (data, body) = try await makeRequest(path: path)
 
-        if body.lowercased().contains("<html") {
-            throw ZTEError.notLoggedIn
+        if let classifiedError = Self.classifyTelemetryResponseError(data: data, body: body) {
+            throw classifiedError
         }
 
         do {
