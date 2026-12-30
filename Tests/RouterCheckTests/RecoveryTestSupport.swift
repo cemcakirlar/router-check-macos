@@ -128,6 +128,7 @@ actor MockRouterClient: RouterClient {
     private var gates: [String: AsyncGate] = [:]
     private var signals: [String: AsyncSignal] = [:]
     private var telemetry = RouterData(network_provider: "FixtureProvider", ppp_status: "connected")
+    private var telemetryAfterLogin: RouterData?
 
     private func record(_ event: String) async {
         events.append(event)
@@ -184,6 +185,11 @@ actor MockRouterClient: RouterClient {
 
     func setTelemetry(_ data: RouterData) {
         telemetry = data
+    }
+
+    /// When set, a successful login replaces the telemetry returned by later fetches.
+    func setTelemetryAfterLogin(_ data: RouterData?) {
+        telemetryAfterLogin = data
     }
 
     func setConnectFailures(_ count: Int, message: String = "mock connect failure") {
@@ -301,6 +307,9 @@ actor MockRouterClient: RouterClient {
         await record("login")
         if let loginZTEError {
             throw loginZTEError
+        }
+        if let telemetryAfterLogin {
+            telemetry = telemetryAfterLogin
         }
     }
 

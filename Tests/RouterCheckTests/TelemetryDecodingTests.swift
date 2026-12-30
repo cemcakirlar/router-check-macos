@@ -86,22 +86,29 @@ final class TelemetryDecodingTests: XCTestCase {
         XCTAssertNil(decoded.mac_address)
         XCTAssertNil(decoded.imei)
         XCTAssertEqual(decoded.result, "0")
-        XCTAssertFalse(decoded.looksUnauthenticated)
+        XCTAssertFalse(decoded.isMissingNetworkProvider)
     }
 
-    func testLooksUnauthenticatedDistinguishesEmptyPayloadFromMissingProviderOnly() {
+    func testMissingNetworkProviderIsIndependentOfOtherPublicTelemetry() {
         let blank = RouterData()
-        XCTAssertTrue(blank.looksUnauthenticated)
+        XCTAssertTrue(blank.isMissingNetworkProvider)
 
         let whitespaceOnly = RouterData(network_provider: "  ", ppp_status: "\n")
-        XCTAssertTrue(whitespaceOnly.looksUnauthenticated)
+        XCTAssertTrue(whitespaceOnly.isMissingNetworkProvider)
 
-        let emptyProviderWithTelemetry = RouterData(
+        let emptyProviderWithPublicFields = RouterData(
             lte_rsrp: "-90",
             network_provider: "",
-            ppp_status: "connected"
+            network_type: "LTE",
+            ppp_status: "connected",
+            imei: "000000000000000",
+            cr_version: "BD_TEST",
+            sms_unread_num: "2"
         )
-        XCTAssertFalse(emptyProviderWithTelemetry.looksUnauthenticated)
+        XCTAssertTrue(emptyProviderWithPublicFields.isMissingNetworkProvider)
+
+        let withProvider = RouterData(network_provider: "Synthetic", ppp_status: "connected")
+        XCTAssertFalse(withProvider.isMissingNetworkProvider)
     }
 
     // MARK: - HTML, session-expiry, plain-text, and malformed JSON classification
@@ -256,15 +263,28 @@ final class TelemetryDecodingTests: XCTestCase {
     // MARK: - RouterStore empty network_provider re-login guard
 
     @MainActor
-    func testEmptyNetworkProviderWithCoreTelemetryDoesNotTriggerReloginOnPolling() async {
+    func testEmptyNetworkProviderWithPublicFieldsTriggersOneLoginThenConnectedData() async {
         let client = MockRouterClient()
         await client.setTelemetry(
             RouterData(
-                lte_rsrp: "-85",
-                sinr: "10",
                 network_provider: "",
                 network_type: "LTE",
-                ppp_status: "connected"
+                ppp_status: "connected",
+                imei: "000000000000000",
+                cr_version: "BD_TEST",
+                sms_unread_num: "2"
+            )
+        )
+        await client.setTelemetryAfterLogin(
+            RouterData(
+                lte_rsrp: "-85",
+                sinr: "10",
+                network_provider: "Synthetic",
+                network_type: "LTE",
+                ppp_status: "connected",
+                imei: "000000000000000",
+                cr_version: "BD_TEST",
+                sms_unread_num: "2"
             )
         )
         let store = RouterStore(
@@ -278,18 +298,54 @@ final class TelemetryDecodingTests: XCTestCase {
             persistConfig: { _ in }
         )
 
-        for _ in 0..<3 {
-            await store.refresh()
-            XCTAssertEqual(store.status, .connected)
-        }
+        await store.refresh()
 
+        XCTAssertEqual(store.status, .connected)
+        XCTAssertEqual(store.routerData?.network_provider, "Synthetic")
+        XCTAssertEqual(store.routerData?.lte_rsrp, "-85")
         let events = await client.recordedEvents()
-        XCTAssertEqual(events.filter { $0 == "login" }.count, 0)
-        XCTAssertEqual(events.filter { $0 == "fetch:default" }.count, 3)
+        XCTAssertEqual(events.filter { $0 == "login" }.count, 1)
+        XCTAssertEqual(events.filter { $0 == "fetch:default" }.count, 2)
     }
 
     @MainActor
-    func testBlankUnauthenticatedTelemetryRetriesLoginAtMostOnceUntilValidDataReturns() async {
+    func testStillEmptyProviderAfterReloginSurfacesSessionErrorWithoutRepeatingLogin() async {
+        let client = MockRouterClient()
+        await client.setTelemetry(
+            RouterData(
+                network_provider: "",
+                network_type: "LTE",
+                ppp_status: "connected",
+                imei: "000000000000000",
+                cr_version: "BD_TEST"
+            )
+        )
+        let store = RouterStore(
+            config: AppConfig(
+                auto_refresh_on_startup: false,
+                main_window_on_startup: "visible",
+                theme_mode: "system"
+            ),
+            client: client,
+            recoveryClock: TestRecoveryClock().clock,
+            persistConfig: { _ in }
+        )
+
+        await store.refresh()
+        XCTAssertNotEqual(store.status, .connected)
+        XCTAssertEqual(store.status, .error("Oturum hatası"))
+        XCTAssertTrue(store.lastRefreshFailed)
+
+        await store.refresh()
+        await store.refresh()
+
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.filter { $0 == "login" }.count, 1)
+        XCTAssertNotEqual(store.status, .connected)
+    }
+
+    @MainActor
+    func testBlankNetworkProviderRetriesLoginAtMostOnceUntilValidDataReturns() async {
         let client = MockRouterClient()
         await client.setTelemetry(RouterData())
         let store = RouterStore(
@@ -309,6 +365,7 @@ final class TelemetryDecodingTests: XCTestCase {
 
         let eventsWhileBlank = await client.recordedEvents()
         XCTAssertEqual(eventsWhileBlank.filter { $0 == "login" }.count, 1)
+        XCTAssertNotEqual(store.status, .connected)
 
         // Once valid telemetry returns, the guard resets so a later blank response can retry once.
         await client.setTelemetry(RouterData(lte_rsrp: "-80", network_provider: "Synthetic", ppp_status: "connected"))
@@ -321,5 +378,6 @@ final class TelemetryDecodingTests: XCTestCase {
 
         let eventsAfterRecovery = await client.recordedEvents()
         XCTAssertEqual(eventsAfterRecovery.filter { $0 == "login" }.count, 2)
+        XCTAssertNotEqual(store.status, .connected)
     }
 }

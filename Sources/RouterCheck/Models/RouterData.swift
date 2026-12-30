@@ -220,25 +220,11 @@ public struct RouterData: Codable, Sendable {
         return "--"
     }
 
-    /// True when the decoded payload contains no provider or core device/cellular fields,
-    /// indicating an empty unauthenticated response rather than a connected router omitting `network_provider`.
-    public var looksUnauthenticated: Bool {
-        let fields: [String?] = [
-            network_provider,
-            hardware_version,
-            cr_version,
-            wa_version,
-            network_type,
-            ppp_status,
-            cell_id,
-            lte_rsrp,
-            wan_ipaddr,
-            lan_ipaddr,
-            imei
-        ]
-        return fields.allSatisfy { value in
-            value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
-        }
+    /// True when `network_provider` is missing or blank.
+    /// Some routers return other public fields without a session, so those fields
+    /// are not proof of login. `network_provider` is the login-required signal.
+    public var isMissingNetworkProvider: Bool {
+        network_provider?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
     }
 }
 

@@ -448,24 +448,31 @@ public final class RouterStore {
             }
             if stopIfStaleOrCancelled() { return }
 
-            // Only treat completely empty telemetry (no provider and no core device/cellular fields)
-            // as potential session expiry, and avoid re-login loops across polls if it remains empty.
-            if data.looksUnauthenticated {
+            // `network_provider` is the login-required signal. Public fields such as
+            // network type, firmware, IMEI, PPP status, or SMS count can arrive
+            // without a session and must not be treated as proof of login.
+            // Re-login at most once while the provider stays empty so later polls
+            // do not loop; the guard resets after a non-empty provider, explicit
+            // login, logout, or a host/password change.
+            if data.isMissingNetworkProvider {
+                if isLoggedOut || activeAction == .logout {
+                    if isLoggedOut { status = .offline }
+                    return
+                }
                 if !hasAttemptedEmptyTelemetryRelogin {
-                    if isLoggedOut || activeAction == .logout {
-                        if isLoggedOut { status = .offline }
-                        return
-                    }
                     hasAttemptedEmptyTelemetryRelogin = true
                     status = .loggingIn
                     try await client.login(password: config.router_password)
                     if stopIfStaleOrCancelled() { return }
                     data = try await client.fetchRouterData()
                     if stopIfStaleOrCancelled() { return }
-                    if !data.looksUnauthenticated {
-                        hasAttemptedEmptyTelemetryRelogin = false
-                    }
                 }
+                if data.isMissingNetworkProvider {
+                    // Login did not restore a session. Do not mark the refresh
+                    // connected with public fields that hide the failure.
+                    throw ZTEError.sessionNotEstablished
+                }
+                hasAttemptedEmptyTelemetryRelogin = false
             } else {
                 hasAttemptedEmptyTelemetryRelogin = false
             }
