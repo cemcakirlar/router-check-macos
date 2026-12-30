@@ -11,29 +11,45 @@ Main capabilities implemented in the codebase:
 - Live cellular signal monitoring: RSRP (dBm) and SINR (dB), signal grades, min/avg/max statistics, receiving-cell ID, EARFCN, and sparkline history (last 50 samples).
 - Live download/upload speed, session traffic counters, and monthly data usage and connection duration.
 - Network and device information: WAN/LAN IP, netmask, DHCP state, WiFi MAC, connected client count, PPP status with connect/disconnect actions, hardware/software versions, IMEI, MSISDN, and unread SMS count.
-- Cell recovery workflow: disconnect PPP, verify disconnect, switch bearer to 3G (`Only_WCDMA`), wait for 3G registration, switch to `NETWORK_auto`, wait for 4G/LTE/5G registration, reconnect PPP, verify connection. Cancellation restores `NETWORK_auto` and reconnects if the bearer was changed.
+- Cell recovery workflow (`CellRecoveryWorkflow`, driven by `RouterStore`): disconnect PPP, verify disconnect, switch bearer to 3G (`Only_WCDMA`), wait for 3G registration, switch to `NETWORK_auto`, wait for 4G/LTE/5G registration, reconnect PPP, verify connection. See [Cell recovery cleanup](#cell-recovery-cleanup) for the cancellation, failure, quit, and retry behavior.
 - macOS menu bar extra with a dynamic status label and rich popover, a main dashboard window, and a settings sheet (router host, router password, polling interval in minutes, auto-refresh at startup, main window visibility at startup, appearance theme).
 
 ### Supported routers and scope
 
 - The client targets ZTE `goform` endpoints (`goform_get_cmd_process`, `goform_set_cmd_process`) over plain HTTP and logs in with `LOGIN_MULTI_USER` as user `admin`, using a Base64-encoded password. Cookies are handled with a shared `HTTPCookieStorage`.
 - `ZTEClient.standardCommands` defines the telemetry command list actually requested. There is no per-router-model branching in the client.
-- The README names ZTE MF286R, MC801A, and MU5001 as examples. A code comment in `RouterStore` notes an empty `network_provider` as an example case on MF286R that triggers a re-login and refetch.
+- The README names ZTE MF286R, MC801A, and MU5001 as examples. An empty `network_provider` alone does not trigger a re-login; see [Session, re-login, and logout](#session-re-login-and-logout).
 - Other router vendors and unverified ZTE models are not supported by the current code. Do not claim compatibility beyond what the client code or tests demonstrate.
 - This repository contains only this native macOS app. Do not mix changes from unrelated apps or repositories into a work item.
 
+### Cell recovery cleanup
+
+- **Start:** the UI requires confirmation. `RouterStore.startCellRecovery()` stops polling, waits for in-flight refresh and login work, and, if not connected, performs one refresh. If that does not connect, the result is `.failed` and no recovery commands are sent.
+- **Cancellation:** `abortCellRecovery()` only sets a flag that the workflow checks between steps, so the current request or sleep finishes first. The cancel control exists only in `CellRecoveryBannerView`. Cancelling before the disconnect step sends no recovery or cleanup commands. A cancellation whose cleanup succeeds (or was not needed) returns to `.idle`, which hides the banner.
+- **Failure:** a thrown command error or an exhausted verification loop ends the workflow. If cleanup succeeds, the result is a dismissible `.failed` state.
+- **Cleanup:** once the disconnect step has been entered, any cancellation or failure calls `CellRecoveryWorkflow.restoreNetwork(using:)`. It always sends `NETWORK_auto` and then a PPP connect, even if the bearer was never changed, and attempts the connect even when the bearer command fails. It does not record or restore the pre-recovery bearer or PPP state. Success only means both commands were accepted; cleanup does not poll to verify registration or the PPP connection. Afterwards `RouterStore` resumes polling or performs one refresh.
+- **Cleanup retry:** if either command fails, the state becomes `.cleanupFailed`. It cannot be dismissed and blocks a new recovery. `retryRecoveryCleanup()` repeats the same two commands; success moves to `.completed` and failure stays in `.cleanupFailed`. Settings can be saved in this state, and a later retry targets the currently configured host.
+- **Quit:** `AppDelegate.applicationShouldTerminate` uses `RecoveryTerminationGuard` to cancel a normal quit while recovery or a cleanup retry is active (`isRecoveryOperationActive`). It does not run cleanup on quit. Quitting is allowed in `.cleanupFailed`. Recovery state is in memory only. The app installs no signal handler, so forced termination, crashes, and the signals sent by `scripts/stop.sh` are not covered by this guard or by cleanup.
+
+### Session, re-login, and logout
+
+- **Session expiry:** when a refresh fails with `ZTEError.notLoggedIn` (mapped by `ZTEClient.classifyTelemetryResponseError`), `RouterStore` logs in and refetches once.
+- **Empty telemetry:** `RouterData.looksUnauthenticated` is true only when `network_provider` and all checked core fields (`hardware_version`, `cr_version`, `wa_version`, `network_type`, `ppp_status`, `cell_id`, `lte_rsrp`, `wan_ipaddr`, `lan_ipaddr`, `imei`) are missing or blank. In that case `RouterStore` logs in and refetches once. If the telemetry is still empty, or that attempt fails, later polls do not repeat the re-login until non-empty telemetry arrives or the guard is reset by an explicit login, a logout, or a host/password change.
+- **Logout:** the UI requires confirmation. `RouterStore.logout()` invalidates and cancels in-flight refresh and polling before calling the client. `ZTEClient.logout()` sends `LOGOUT` on a best-effort basis and always resets the local session. The store then sets `isLoggedOut`, stops polling, and clears telemetry, history, and errors. While logged out, refresh and polling are blocked and no automatic login happens. The flag is in memory only and the stored password is kept.
+- **Resuming after logout:** a successful explicit `login()` clears the flag and resumes polling if it was active before logout. Saving a changed host or password also clears the flag and performs one reconnect refresh, but leaves polling stopped. Other settings changes keep the logged-out state.
+
 ## 2. Tech Stack and Requirements
 
-- **Language and toolchain:** Swift 6 (`swift-tools-version: 6.0`), macOS 14.0+ deployment target, Swift Package Manager executable target. No Xcode project file is used.
-- **Frameworks:** SwiftUI, Observation (`@Observable`), AppKit (app delegate, window management, appearance, pasteboard), Foundation/`URLSession`, CryptoKit (MD5 for the ZTE `AD` token derivation). No third-party dependencies are declared in `Package.swift`.
-- **Build requirements:** macOS 14+, Xcode Command Line Tools or Swift 6+ toolchain. Scripts are bash and use `make`, `git`, `swift`, `codesign`, `ditto`, `shasum`, `xattr`, `open`, `pgrep`, `killall`, and `log` (unified logging), plus `lsregister` from CoreServices for install registration. `gh` (GitHub CLI) is optional and only needed to publish GitHub Releases and to open or manage pull requests.
-- **Automated checks:** none exist today. There is no test target, no lint/format configuration, and no CI workflow.
+- **Language and toolchain:** Swift 6 (`swift-tools-version: 6.0`), macOS 14.0+ deployment target, Swift Package Manager executable target `RouterCheck` and test target `RouterCheckTests`. No Xcode project file is used.
+- **Frameworks:** SwiftUI, Observation (`@Observable`), AppKit (app delegate, window management, appearance, pasteboard), Foundation/`URLSession`, CryptoKit (MD5 for the ZTE `AD` token derivation), Security (Keychain password storage), XCTest (unit tests). No third-party dependencies are declared in `Package.swift`.
+- **Build requirements:** macOS 14+, Xcode Command Line Tools or Swift 6+ toolchain. Scripts are bash and use `make`, `git`, `swift`, `plutil`, `codesign`, `ditto`, `shasum`, `xattr`, `open`, `pgrep`, `killall`, and `log` (unified logging), plus `lsregister` from CoreServices for install registration. `gh` (GitHub CLI) is optional and only needed to publish GitHub Releases and to open or manage pull requests.
+- **Automated checks:** XCTest unit tests in the `RouterCheckTests` target, run locally with `swift test`. There is no lint/format configuration and no CI workflow.
 
 ## 3. Repository Map
 
 ```text
 .
-├── Package.swift                  # SwiftPM manifest: macOS 14+, executable target RouterCheck
+├── Package.swift                  # SwiftPM manifest: macOS 14+, executable RouterCheck, tests RouterCheckTests
 ├── Makefile                       # Developer, packaging, install, and release entry points
 ├── VERSION                        # Current SemVer version string (source of truth for builds)
 ├── BUILD_NUMBER                   # Current integer build number
@@ -43,7 +59,7 @@ Main capabilities implemented in the codebase:
 ├── Resources/
 │   └── AppIcon.icns               # App icon copied into the generated .app bundle
 ├── scripts/
-│   ├── build.sh                   # swift build + .app assembly + generated Info.plist + ad-hoc signing
+│   ├── build.sh                   # swift build + .app assembly + plutil Info.plist + verified ad-hoc signing; clean
 │   ├── run.sh                     # Stops old instance, optionally builds, launches app or foreground binary
 │   ├── stop.sh                    # Terminates running RouterCheck processes
 │   ├── package.sh                 # Release build + staging + zip + SHA-256 under dist/
@@ -52,32 +68,42 @@ Main capabilities implemented in the codebase:
 │   └── release.sh                 # Version bump, changelog, package, commit, annotated tag, push, GitHub Release
 ├── .vscode/launch.json            # VS Code Swift launch configurations (Debug/Release)
 ├── .gitignore                     # Ignores build outputs, dist/, metadata, and local secrets
-└── Sources/RouterCheck/
-    ├── RouterCheck.swift          # @main App, Window scene, MenuBarExtra, AppDelegate
-    ├── Models/
-    │   ├── AppConfig.swift        # Codable configuration model and JSON persistence
-    │   ├── RouterData.swift       # Telemetry response model and computed metric helpers
-    │   └── SignalGrade.swift      # RSRP/SINR grading thresholds and colors
-    ├── Services/
-    │   ├── ZTEClient.swift        # Actor wrapping ZTE goform HTTP API, login, commands, AD token
-    │   └── WindowManager.swift    # Main window show/hide/close behavior and WindowAccessor bridge
-    ├── ViewModels/
-    │   └── RouterStore.swift      # @MainActor @Observable app state, polling, auth, PPP, cell recovery
-    ├── Utils/
-    │   └── Formatters.swift       # Speed, byte, and duration formatting helpers
-    └── Views/
-        ├── DashboardView.swift
-        ├── HeaderView.swift
-        ├── MenuBarPopoverView.swift
-        ├── NetworkInfoCardView.swift
-        ├── SignalCardView.swift
-        ├── SpeedCardView.swift
-        ├── SystemInfoCardView.swift
-        ├── SettingsSheetView.swift
-        └── Components/
-            ├── CellRecoveryBannerView.swift
-            ├── SignalMeterView.swift
-            └── SparklineView.swift
+├── Sources/RouterCheck/
+│   ├── RouterCheck.swift          # @main App, Window scene, MenuBarExtra, AppDelegate, Settings command
+│   ├── Models/
+│   │   ├── AppConfig.swift        # Codable configuration model, ThemeMode/StartupVisibility, JSON file I/O
+│   │   ├── RouterData.swift       # Telemetry response model, lossy decoding, computed metric helpers
+│   │   └── SignalGrade.swift      # RSRP/SINR grading thresholds and labels (Foundation only)
+│   ├── Services/
+│   │   ├── CellRecoveryWorkflow.swift # Recovery state machine, cleanup, RouterClient protocols, quit guard
+│   │   ├── ConfigStore.swift      # Config load/save, Keychain migration, and config warnings/errors
+│   │   ├── FormURLEncoder.swift   # Percent-encoding for ZTE form POST bodies
+│   │   ├── KeychainPasswordStore.swift # PasswordStore protocol and Keychain implementation
+│   │   ├── ZTEClient.swift        # Actor wrapping ZTE goform HTTP API, login, commands, AD token
+│   │   └── WindowManager.swift    # Main window show/hide/close behavior and WindowAccessor bridge
+│   ├── ViewModels/
+│   │   └── RouterStore.swift      # @MainActor @Observable app state, polling, auth, PPP, recovery state
+│   ├── Utils/
+│   │   ├── CopyFeedbackState.swift # Transient copy confirmation state
+│   │   ├── ErrorPresentation.swift # User-facing error messages and sanitized technical details
+│   │   ├── Formatters.swift       # Speed, byte, duration, placeholder, and menu bar label helpers
+│   │   ├── MetricStats.swift      # Shared min/avg/max summaries and gauge percentages
+│   │   └── RouterHostValidator.swift # Router host validation and normalization
+│   └── Views/
+│       ├── DashboardView.swift
+│       ├── HeaderView.swift
+│       ├── MenuBarPopoverView.swift
+│       ├── NetworkInfoCardView.swift
+│       ├── SignalCardView.swift
+│       ├── SignalGrade+Color.swift # Adaptive light/dark SwiftUI colors for SignalGrade
+│       ├── SpeedCardView.swift
+│       ├── SystemInfoCardView.swift
+│       ├── SettingsSheetView.swift
+│       └── Components/
+│           ├── CellRecoveryBannerView.swift
+│           ├── SignalMeterView.swift
+│           └── SparklineView.swift
+└── Tests/RouterCheckTests/        # XCTest suites; RecoveryTestSupport.swift holds shared mocks and clocks
 ```
 
 Key entry points: [Makefile](Makefile), [Package.swift](Package.swift), [VERSION](VERSION), [BUILD_NUMBER](BUILD_NUMBER), [CHANGELOG.md](CHANGELOG.md), [README.md](README.md), and [LICENSE](LICENSE).
@@ -91,45 +117,56 @@ All Makefile targets are thin wrappers around `scripts/*.sh`. Use the repository
 | Command | What it actually does |
 | --- | --- |
 | `make` / `make help` | Prints the target list (default goal). |
-| `make build` | Runs `scripts/build.sh --debug`: `swift build -c debug`, assembles `build/RouterCheck.app`, copies `Resources/AppIcon.icns`, writes `Contents/Info.plist` from `VERSION` and `BUILD_NUMBER`, and ad-hoc signs the bundle. |
+| `make build` | Runs `scripts/build.sh --debug`: validates `VERSION` and `BUILD_NUMBER`, runs `swift build -c debug`, assembles `build/RouterCheck.app`, copies `Resources/AppIcon.icns`, generates `Contents/Info.plist` with `plutil`, ad-hoc signs the bundle, and verifies the signature. |
 | `make release` | Runs `scripts/build.sh --release`: same as `make build` with `swift build -c release`. |
 | `make app` | Depends on `release`; there is no extra step because `build.sh` already assembles the `.app` bundle. |
 | `make run` | Runs `scripts/run.sh`: stops any running `RouterCheck`, builds Debug, and opens `build/RouterCheck.app`. |
 | `make run-fg` | Runs `scripts/run.sh --foreground`: stops the old instance, builds Debug, and runs the bundle binary in the foreground with console output. |
 | `make stop` | Runs `scripts/stop.sh`: sends SIGTERM to processes named `RouterCheck`, then SIGKILL after about 3 seconds if still running. |
-| `make package` | Runs `scripts/package.sh`: Release build with version from `VERSION`, stages `Router Check.app` under `.build/staging`, re-signs ad-hoc, clears quarantine, creates `dist/Router-Check-v<version>-macOS.zip` with `ditto`, and writes `dist/Router-Check-v<version>-macOS.zip.sha256` (`shasum -a 256`). |
-| `make install` | Runs `scripts/install.sh --release`: stops the app, builds Release, copies to `/Applications/Router Check.app` (or `~/Applications` if `/Applications` is not writable), replaces any previous installation, re-signs ad-hoc, clears quarantine, registers with LaunchServices, and launches the app. Side-effectful on the local machine; do not run during normal PR verification. |
+| `make package` | Runs `scripts/package.sh`: Release build with version from `VERSION`, stages `Router Check.app` under `.build/staging`, re-signs ad-hoc and verifies the signature, clears quarantine, creates `dist/Router-Check-v<version>-macOS.zip` with `ditto`, and writes `dist/Router-Check-v<version>-macOS.zip.sha256` (`shasum -a 256`). |
+| `make install` | Runs `scripts/install.sh --release`: stops the app, builds Release, copies to `/Applications/Router Check.app` (or `~/Applications` if `/Applications` is not writable), replaces any previous installation at that path, re-signs ad-hoc and verifies the signature, clears quarantine, registers with LaunchServices, and launches the app. Side-effectful on the local machine; do not run during normal PR verification. |
 | `make logs` | Runs `scripts/logs.sh`: `log stream` filtered to the `RouterCheck` process/image. |
-| `make clean` | Runs `scripts/build.sh --clean`. Note: the script deletes `.build/` and `build/` and then continues to build and assemble a Debug bundle. There is no clean-only Make target. |
+| `make clean` | Runs `scripts/build.sh --clean-only`: deletes `.build/` and `build/` and exits without rebuilding. |
 | `make release-dry-run` | Runs `scripts/release.sh [patch] --dry-run` (or uses `VERSION=<x.y.z>` when supplied). Simulates the release without writing any files or changing state: no release-notes file under `.build/`, no `VERSION`/`BUILD_NUMBER`/`CHANGELOG.md` writes, no commit, no tag, no push, and no GitHub action. |
-| `make release-patch` / `release-minor` / `release-major` | Runs `scripts/release.sh patch|minor|major`. Maintainer/owner only; see Release Rules. |
+| `make release-patch` / `release-minor` / `release-major` | Runs `scripts/release.sh patch\|minor\|major`. Maintainer/owner only; see Release Rules. |
 | `make release-publish VERSION=<x.y.z>` | Runs `scripts/release.sh <x.y.z>` (defaults to `patch` when `VERSION` is omitted). Maintainer/owner only. |
 
 Additional script options not exposed through the Makefile:
 
-- `scripts/build.sh`: `--release`/`-r`, `--debug`/`-d`, `--clean`/`-c`, `--version`/`-v <version>` (overrides the `Info.plist` version), `--help`.
+- `scripts/build.sh`: `--release`/`-r`, `--debug`/`-d`, `--clean`/`-c`, `--clean-only`, `--version`/`-v <version>` (overrides the `Info.plist` version), `--help`. `--clean-only` always removes `.build/` and `build/` and exits. `--clean` does the same when no `--debug` or `--release` is given; combined with one of them (for example `--release --clean`), it cleans and then builds.
 - `scripts/run.sh`: `--release`/`-r`, `--debug`/`-d`, `--foreground`/`-f`, `--no-build`/`-n`, `--help`.
 - `scripts/install.sh`: `--release`/`-r`, `--debug`/`-d`, `--user`/`-u` (`~/Applications`), `--no-launch`, `--help`.
-- `scripts/package.sh`: `--clean`/`-c`, `--version`/`-v <version>`, `--help`.
+- `scripts/package.sh`: `--clean`/`-c` (cleans before the Release build by forwarding `--clean` alongside `--release`), `--version`/`-v <version>`, `--help`.
 - `scripts/release.sh`: `patch|minor|major|<X.Y.Z>`, `--dry-run`, `--no-push`, `--skip-build`, `--allow-dirty`, `--reconcile-unreleased`, `--help`. The `RELEASE_BRANCH` environment variable overrides the release branch name (default `main`).
 
 Direct commands:
 
 - `swift build -c debug` and `swift build -c release` compile the executable but do not create `build/RouterCheck.app`, `Info.plist`, or the app icon; use `make build` or `make release` when the bundle matters.
-- `swift test` is not available because the package has no test target.
-- `scripts/build.sh` generates `Info.plist` with bundle identifier `com.routercheck.macos`, executable `RouterCheck`, display name `Router Check`, minimum system version `14.0`, and `NSAppTransportSecurity` with `NSAllowsArbitraryLoads = true`.
+- `swift test` runs the `RouterCheckTests` unit tests. There is no Makefile target for tests.
+- `scripts/build.sh` rejects a version that is not in `X.Y.Z` form (an optional suffix is allowed) or a non-integer build number, then generates `Info.plist` with `plutil -create`/`plutil -insert` and checks it with `plutil -lint -s`. The plist has bundle identifier `com.routercheck.macos`, executable `RouterCheck`, display name `Router Check`, minimum system version `14.0`, and `NSAppTransportSecurity` with `NSAllowsArbitraryLoads = true`.
+- `scripts/build.sh`, `scripts/package.sh`, and `scripts/install.sh` verify the ad-hoc signature with `codesign --verify --deep --strict` and exit with an error if signing or verification fails.
 
 ## 5. Conventions
 
 ### Language
 
 - Source comments, documentation, commit messages, and pull request text are in English.
-- User-facing UI strings are predominantly Turkish, alongside standard technical abbreviations and units (for example RSRP, SINR, dBm, MIN/AVG/MAX, IP, LAN, DL/UL). Error messages shown to users (such as `ZTEError`, `ConnectionStatus`, and `RecoveryStep` titles) are also Turkish. Existing exceptions in the code: `HeaderView` displays the English tagline "Live Diagnostic Dashboard", and `SignalGrade` defines the English grade labels "Excellent", "Good", "Fair", and "Poor" that appear in `SignalCardView` and `MenuBarPopoverView`. Leave these existing English strings untouched in unrelated tasks.
+- User-facing UI strings are predominantly Turkish, alongside standard technical abbreviations and units (for example RSRP, SINR, dBm, MIN/AVG/MAX, IP, LAN, DL/UL). Error messages shown to users (such as `ZTEError`, `ConnectionStatus`, and `RecoveryStep` titles) are also Turkish. Existing English and bilingual exceptions in the code:
+  - `HeaderView`: the English tagline "Live Diagnostic Dashboard".
+  - `SignalGrade`: the English grade labels "Excellent", "Good", "Fair", and "Poor", shown in `SignalCardView` and `MenuBarPopoverView`.
+  - `SpeedCardView`: bilingual download and upload labels that append "(Download)" and "(Upload)" to the Turkish words, plus bilingual session labels that pair the Turkish word for session with "DL:" and "UL:".
+  - `NetworkInfoCardView`: the English label "Netmask", the label "WiFi MAC", a bilingual connected PPP status that appends "(Connected)" to the Turkish word, and a bilingual WiFi clients label.
+  - `MenuBarPopoverView`: a bilingual cell label that appends "(Cell ID)" to the Turkish word, a bilingual quality label that pairs "SNR" with the Turkish word, and the "EARFCN:" prefix.
+  - `SystemInfoCardView`: bilingual hardware and software labels that pair the Turkish words with "/ HW" and "/ FW", plus the "DL:" and "UL:" prefixes. The selected network mode is shown as the raw router value.
+  - `Formatters`: English-style duration suffixes `h`, `m`, and `s` (for example `1h 02m 03s`) and the "CID" prefix in the menu bar label.
+  - Other existing strings of the same kind: "Cell ID:" and bilingual "Cell ID" copy tooltips and accessibility text in `SignalCardView`, "Router IP / Host" in `SettingsSheetView`, and "(Build ...)" in the About panel in `RouterCheck.swift`.
+
+  Leave these existing English strings untouched in unrelated tasks.
 - All documentation (`README.md`, `AGENTS.md`, `CHANGELOG.md`, and any other docs) must be written in English only. Do not write Turkish or multilingual documentation unless the owner explicitly requests it in that work item. Do not mix languages within a file you touch. If an existing file does not follow the rule, note in the PR that it is an existing file left untouched for a separate task.
 
 ### Swift and SwiftUI style
 
-- Match the existing structure and naming: models in `Models/`, networking/window services in `Services/`, app state and business logic in `ViewModels/RouterStore.swift`, formatting in `Utils/Formatters.swift`, views in `Views/`, and small reusable views in `Views/Components/`. Keep changes inside this layout unless the task requires otherwise.
+- Match the existing structure and naming: models in `Models/`, networking, persistence, recovery workflow, and window services in `Services/`, app state and business logic in `ViewModels/RouterStore.swift`, formatting in `Utils/Formatters.swift` and other shared helpers in `Utils/`, views in `Views/`, small reusable views in `Views/Components/`, and unit tests in `Tests/RouterCheckTests/`. Keep changes inside this layout unless the task requires otherwise.
 - Swift 6 concurrency is enabled by the toolchain version. Keep `RouterStore` isolated to `@MainActor`, keep `ZTEClient` as an `actor`, and keep model types `Sendable` (`Codable` structs/enums). Use `async`/`await` and structured `Task` usage; do not introduce completion-handler networking or block the main actor. Existing `DispatchQueue.main.async` use in the appearance helper is a legacy exception; prefer main-actor isolation in new code.
 - Use the Observation framework style already in place: `@Observable` classes, `@Bindable var store: RouterStore` in views, and `@Environment` for SwiftUI actions. Do not introduce `ObservableObject`/`@Published` mixes.
 - SwiftUI is the default for UI. Use AppKit only where the app already bridges to it (app delegate, `NSWindow`/`WindowManager`, `NSAppearance`, `NSPasteboard`, app termination). Use SF Symbols as the existing views do; the only bundled asset is `Resources/AppIcon.icns`.
@@ -140,11 +177,15 @@ Direct commands:
 
 ### Configuration and preferences
 
-- App settings are stored as a pretty-printed, sorted-keys JSON file at `~/Library/Application Support/RouterCheck/config.json` (under the user's Application Support directory, `RouterCheck/config.json`). The directory is created on demand; saves are atomic. There is no `UserDefaults`-based settings store.
-- `AppConfig` fields: `router_ip`, `router_password`, `auto_refresh_interval`, `auto_refresh_on_startup`, `main_window_on_startup`, `theme_mode`.
-- Defaults in `AppConfig.init`: private-LAN router host defined in code, empty password, polling interval `1` minute, auto-refresh at startup `true`, main window `"visible"`, theme `"system"`. The polling interval is an integer in **minutes**, clamped to at least `1`; settings UI allows `1...1440` minutes with presets `1, 2, 5, 10, 15, 30`.
-- Backward compatibility: `AppConfig.load()` migrates legacy millisecond interval values greater than `60` by dividing by `60000` and saving the config again. Preserve this compatibility pattern when touching the config model; missing or malformed config files fall back to defaults.
-- `theme_mode` supports `"system"`, `"light"`, and `"dark"`; `main_window_on_startup` uses `"visible"` or `"hidden"`. Keep these string values consistent across `AppConfig`, `RouterStore`, `SettingsSheetView`, and `WindowManager`.
+- Non-secret app settings are stored as a pretty-printed, sorted-keys JSON file at `~/Library/Application Support/RouterCheck/config.json` (under the user's Application Support directory, `RouterCheck/config.json`). The directory is created on demand with mode `0700`; saves are atomic (temporary file with mode `0600`, then rename). There is no `UserDefaults`-based settings store.
+- `ConfigStore` is the production load/save path and coordinates the JSON file with the Keychain-backed password. `AppConfig.load(from:)` is a file-only helper for legacy callers that silently falls back to defaults and does not touch the Keychain.
+- `AppConfig` fields: `router_ip`, `router_password`, `auto_refresh_interval`, `auto_refresh_on_startup`, `main_window_on_startup`, `theme_mode`. `router_password` is held in memory only; it is decoded if present in a legacy file but never encoded. The other five keys are required when decoding.
+- Defaults in `AppConfig.init`: private-LAN router host defined in code, empty password, polling interval `1` minute, auto-refresh at startup `true`, main window `"visible"`, theme `"system"`. The polling interval is an integer in **minutes**, clamped to `1...1440` (`AppConfig.sanitizedRefreshIntervalMinutes`); the settings UI offers presets `1, 2, 5, 10, 15, 30`.
+- Backward compatibility: stored interval values in `1...1440` are minutes. `ConfigStore.load()` treats a value greater than `1440` as legacy milliseconds, divides it by `60000`, clamps the result to `1...1440`, and writes normalized values back. Preserve this compatibility pattern when touching the config model.
+- **Load errors:** a missing config file uses defaults without a warning. An unreadable or malformed file also uses defaults, adds a `configReadFailed` or `malformedConfig` warning, and is left untouched until the user saves settings. A valid persisted host is normalized; an invalid one is kept for correction with an `invalidHost` warning, and `RouterStore` makes no requests until it is fixed. Warnings surface in `RouterStore.configErrorMessage`.
+- **Password migration:** when a legacy file contains `router_password`, a non-empty existing Keychain password wins; otherwise a non-empty legacy password is written to the Keychain. The file is then rewritten without that key. If the Keychain read or the migration write fails, the legacy password is used for the session, a warning is added, and the file is not rewritten.
+- **Save errors:** `ConfigStore.save(_:)` validates the host and clamps the interval, then updates the Keychain (an empty password deletes the item) before writing the file. Keychain failures throw `keychainSaveFailed`. If the file write fails, it makes a best-effort rollback of the Keychain item and throws `configSaveFailed`. If the Keychain could not be read at load time, saving throws `passwordStateUnknown` unless the user entered a new, non-empty password. A failed save leaves the in-memory config unchanged.
+- `theme_mode` supports `"system"`, `"light"`, and `"dark"`; `main_window_on_startup` uses `"visible"` or `"hidden"`. The persisted fields remain strings, exposed through the typed `ThemeMode` and `StartupVisibility` enums via `AppConfig.themeMode` (unknown values read as `.system`) and `AppConfig.startupVisibility` (unknown values read as `.visible`). Keep these string values consistent across `AppConfig`, `RouterStore`, `SettingsSheetView`, and `WindowManager`.
 
 ### Commits
 
@@ -158,7 +199,7 @@ Direct commands:
 
 ### Router credentials and configuration
 
-- The router password is stored in plaintext in the user's `~/Library/Application Support/RouterCheck/config.json`. It is not stored in Keychain and is not encrypted at rest. The settings UI uses `SecureField`, which only masks input on screen.
+- The router password is stored in the macOS Keychain as a generic password item (service `com.routercheck.macos`, account `router-password`) through `KeychainPasswordStore`, and `AppConfig` never encodes it to `config.json`. A legacy `config.json` can still contain a plaintext password until migration succeeds. The settings UI uses `SecureField`, which only masks input on screen.
 - Never commit `config.json` or any file containing real router settings. Never paste router passwords, config contents, cookies, session tokens, or `AD` token material into issues, pull requests, chat, logs, screenshots, or test fixtures.
 - Do not add default credentials or real user-specific hosts. Keep the existing empty default password behavior.
 - Router telemetry includes private data such as IMEI, MSISDN, WAN/LAN IP and MAC addresses, cell ID, and provider details. Treat all of it as private user data: scrub screenshots and logs before attaching them to a PR, and never add captured real responses as fixtures.
@@ -168,12 +209,12 @@ Direct commands:
 
 - `ZTEClient` communicates only with the user-configured host via plain HTTP (`http://<host>/goform...`) on the local network, with 5-second request/resource timeouts and a shared `HTTPCookieStorage` cookie jar. Keep this scope; do not scan or probe other machines, contact cloud services, or add router-side endpoints beyond what is needed for the task.
 - Login sends the password Base64-encoded in a form POST to the router (`LOGIN_MULTI_USER`, user `admin`). That is protocol encoding, not encryption or a secret-storage mechanism. MD5 is used only to derive the ZTE `AD` token from router-provided values; do not reuse it for credential storage.
-- The router host string is interpolated directly into request URLs (`http://\(host)/goform...`); `updateHost` only trims whitespace and resets the session when the value changes. If you touch host handling, keep URL construction validated and avoid unintended scheme/path injection.
+- `RouterHostValidator.normalize(_:)` validates the router host before it is saved and before every request URL is built (`http://\(validatedHost)/goform...`). It accepts IPv4 addresses, ASCII hostnames, and IPv6 addresses (normalized to bracketed form), each with an optional port in `1...65535`. It trims surrounding whitespace and one trailing slash, lowercases hostnames and IPv6 addresses, and rejects schemes, paths, queries, fragments, userinfo, backslashes, and embedded whitespace or control characters. It checks syntax only and does not restrict hosts to private address ranges. `updateHost` normalizes the value and, when it changes, clears cookies for the old host and resets the session; an invalid value is retained there but rejected when a request is built. If you touch host handling, keep URL construction validated and avoid unintended scheme/path injection.
 
 ### ATS, entitlements, and signing
 
 - `scripts/build.sh` generates an `Info.plist` with `NSAppTransportSecurity` -> `NSAllowsArbitraryLoads = true` because ZTE routers serve plain HTTP. Treat this as an intentional, owner-approved setting for local router communication. Do not remove, weaken, or broaden ATS, and do not add new security exceptions in a normal PR without explicit owner approval.
-- The build uses ad-hoc code signing (`codesign --force --deep --sign -`) and suppresses signing failures (`|| true`). There is no Developer ID identity, notarization, entitlements file, hardened runtime configuration, or App Sandbox setup in this repository. Do not modify signing identities, certificates, provisioning profiles, keychains, or notarization; do not introduce entitlements or sandbox changes without explicit owner approval.
+- The build uses ad-hoc code signing (`codesign --force --deep --sign -`) followed by `codesign --verify --deep --strict`; signing or verification failures abort the script. There is no Developer ID identity, notarization, entitlements file, hardened runtime configuration, or App Sandbox setup in this repository. Do not modify signing identities, certificates, provisioning profiles, keychains, or notarization; do not introduce entitlements or sandbox changes without explicit owner approval.
 - Never disable or weaken Gatekeeper/quarantine handling beyond what the existing scripts already do, and never run signing or security-related commands that alter the user's keychain or identities.
 
 ### Secrets in Git and GitHub
@@ -185,13 +226,13 @@ Direct commands:
 
 ### What exists today
 
-- There are no automated tests: `Package.swift` defines only the `RouterCheck` executable target, there is no `Tests/` directory, and `swift test` is not configured.
+- `Package.swift` defines the `RouterCheckTests` test target alongside the `RouterCheck` executable target. The XCTest suites live in `Tests/RouterCheckTests/` and run with `swift test`. They use injected test doubles (a mock `RouterClient`, stub `URLProtocol` classes, an in-memory `PasswordStore`, and temporary config files) and do not need a real router or the real Keychain.
 - There is no linter, formatter check, or CI workflow (no `.github/workflows` directory).
-- When reporting results, state honestly that no automated checks exist. Never write that tests or checks passed unless they actually ran.
+- When reporting results, state honestly which checks ran. Never write that tests or checks passed unless they actually ran.
 
 ### Expected evidence per change
 
-- **Code changes:** run `make build` (Debug) or `make release` (Release) and confirm success; run `git diff --check` for whitespace errors. Example compile-only check: `swift build -c debug`. Do not run `make install`, `make package`, or any release target as part of normal PR checks unless the work item specifically requires it.
+- **Code changes:** run `swift test` and report the result; run `make build` (Debug) or `make release` (Release) and confirm success; run `git diff --check` for whitespace errors. Example compile-only check: `swift build -c debug`. Do not run `make install`, `make package`, or any release target as part of normal PR checks unless the work item specifically requires it.
 - **Script changes:** run `bash -n scripts/<script>.sh` (or all scripts) for syntax, and exercise the script with `--help` or in a disposable working tree where safe. Do not invoke release or install paths against the real project state just to test.
 - **UI or behavior changes:** build and launch the app with `make run` or `make run-fg`, then verify the affected screens and flows manually. End-to-end verification requires a reachable ZTE router on the local network and valid credentials; use local-only values and never attach them to a PR. If no router is available, record the limitation as `not run — no router available`.
 - **Documentation changes:** verify every relative link, command, path, and flag against the actual repository files. QA is generally not required for docs-only changes; reviewer inspection plus command/link checks is the expected evidence.
@@ -252,13 +293,14 @@ Every PR must list each command run with its result. Any check not run must be w
 
 Only verified facts from the repository:
 
-- **No automated tests, lint, or CI.** `Package.swift` has a single executable target and there is no `.github/` directory. PR evidence must rely on local build commands and manual verification.
-- **No Xcode project.** `swift build` only compiles the binary; the `.app` bundle and `Info.plist` are assembled by `scripts/build.sh`, and signing is ad-hoc with errors ignored via `|| true`. Gatekeeper warnings on first launch are expected; the README documents the `xattr -cr` workaround.
+- **No lint or CI.** Unit tests run only locally with `swift test`, and there is no `.github/` directory. PR evidence must rely on local test and build commands and manual verification.
+- **No Xcode project.** `swift build` only compiles the binary; the `.app` bundle and `Info.plist` (via `plutil`) are assembled by `scripts/build.sh`, and signing is ad-hoc with `codesign --verify --deep --strict` verification that fails the build on error. Gatekeeper warnings on first launch are expected; the README documents the `xattr -cr` workaround for both install locations.
 - **ATS and sandbox posture:** generated `Info.plist` enables `NSAllowsArbitraryLoads` for plain-HTTP local router access, and there is no App Sandbox or entitlements file. Do not change either silently.
-- **Plaintext credential storage:** the router password lives in plaintext in `~/Library/Application Support/RouterCheck/config.json`; this is not Keychain-backed. Treat that file as secret and treat displayed telemetry (IMEI, MSISDN, IPs, MACs, cell ID) as private data.
-- **`make clean` is not clean-only:** `scripts/build.sh --clean` removes `.build/` and `build/` and then continues to build and bundle a Debug app.
+- **Credential storage:** the router password is Keychain-backed, but `~/Library/Application Support/RouterCheck/config.json` from an older version can still hold a plaintext password if migration has not succeeded. Treat that file as secret and treat displayed telemetry (IMEI, MSISDN, IPs, MACs, cell ID) as private data.
+- **`--clean` depends on its companions:** `make clean` (`--clean-only`) and a bare `scripts/build.sh --clean` only remove `.build/` and `build/`. Passing `--debug` or `--release` together with `--clean` cleans and then rebuilds.
 - **`make install` modifies the local machine:** it terminates any running `RouterCheck` process, removes and replaces `/Applications/Router Check.app` (or `~/Applications/Router Check.app`), clears quarantine attributes, and launches the app. `make package` writes `dist/` archives and `.build/staging`. Avoid both in routine PR checks.
 - **Release script guards:** `scripts/release.sh` refuses non-release branches, refuses existing local/remote target tags, aborts if the release commit or tag verification fails, pushes tags without `--force`, and skips GitHub Release creation/attachment when no release assets exist. Release targets are owner/maintainer-only and require explicit owner instruction for each release.
 - **Changelog reconciliation:** `scripts/release.sh` generates a new `## [vX.Y.Z]` section from commit subjects and does not synthesize `## [Unreleased]`. A real release fails while `## [Unreleased]` exists unless `--reconcile-unreleased` is passed after owner-approved reconciliation; without that flag the release operator must remove/reconcile the section first. With the flag, the script removes the Unreleased block before prepending the new section so duplicate or stale entries are not left behind. `--dry-run` writes nothing.
-- **Host and auth behavior:** `ZTEClient` sends plain HTTP requests to `http://<host>/goform...` with no TLS; login uses a hardcoded `admin` username and Base64-encoded password. `RouterStore.refresh()` re-authenticates when `network_provider` is missing or empty, which is a compatibility heuristic for some routers. Preserve these behaviors unless the task explicitly changes them.
-- **Config compatibility:** `AppConfig` decodes a fixed set of snake_case keys; adding non-optional fields or changing interval units can break existing user configs or misread legacy values. Update the load/migration path carefully and keep defaults safe.
+- **Host and auth behavior:** `ZTEClient` sends plain HTTP requests to `http://<host>/goform...` with no TLS; login uses a hardcoded `admin` username and Base64-encoded password. `RouterStore` re-authenticates once when `network_provider` and all checked core telemetry fields are empty (`RouterData.looksUnauthenticated`), with a guard against repeated re-login; an empty `network_provider` alone is not enough. Preserve these behaviors unless the task explicitly changes them.
+- **Config compatibility:** `AppConfig` decodes a fixed set of snake_case keys; adding non-optional fields or changing interval units can break existing user configs or misread legacy values. A decoding failure makes `ConfigStore` fall back to defaults with a warning. Update the load/migration path in `ConfigStore` (and the legacy `AppConfig.load(from:)` helper) carefully and keep defaults safe.
+- **Recovery cleanup is best-effort:** cleanup sends `NETWORK_auto` and a PPP connect without verifying the resulting connection, and the quit guard covers only normal termination. Do not describe it as guaranteed restoration.
