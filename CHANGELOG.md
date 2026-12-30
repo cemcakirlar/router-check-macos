@@ -3,14 +3,30 @@
 All notable changes to the Router Check for macOS project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v1.1.2] - 2026-12-30
 
 ### 🐛 Bug Fixes
-- fix(auth): restore automatic login when telemetry returns without `network_provider`, even if public fields are present
-- fix(auth): keep the original login error when the empty-provider re-login fails, instead of replacing it on later polls
+- fix(auth): restore automatic login when network_provider is missing (#42) (`5149454`)
 
-### Maintenance & Tooling
-- docs: add the missing persistent logout fix to the v1.1.1 changelog (#32)
+---
+
+### 🍏 macOS Installation & Gatekeeper Note
+Because this open-source build is distributed outside the Mac App Store without a paid Apple Developer ID, macOS Gatekeeper may show a warning (*"Apple could not verify..."*) on first launch.
+
+**To open the app, run the command in Terminal that matches where the app is installed.**
+
+For `/Applications`:
+```bash
+xattr -cr "/Applications/Router Check.app"
+```
+
+For `~/Applications` (use `$HOME`, because `~` is not expanded inside quotes):
+```bash
+xattr -cr "$HOME/Applications/Router Check.app"
+```
+*Alternatively, open **System Settings ➔ Privacy & Security** and click **Open Anyway**.* 
+
+
 
 ## [v1.1.1] - 2026-12-30
 
