@@ -380,4 +380,42 @@ final class TelemetryDecodingTests: XCTestCase {
         XCTAssertEqual(eventsAfterRecovery.filter { $0 == "login" }.count, 2)
         XCTAssertNotEqual(store.status, .connected)
     }
+
+    @MainActor
+    func testFailedEmptyProviderReloginKeepsOriginalLoginErrorOnLaterPolls() async {
+        let client = MockRouterClient()
+        await client.setTelemetry(
+            RouterData(
+                network_provider: "",
+                network_type: "LTE",
+                ppp_status: "connected",
+                imei: "000000000000000",
+                cr_version: "BD_TEST"
+            )
+        )
+        await client.setLoginZTEError(.wrongPassword)
+        let store = RouterStore(
+            config: AppConfig(
+                auto_refresh_on_startup: false,
+                main_window_on_startup: "visible",
+                theme_mode: "system"
+            ),
+            client: client,
+            recoveryClock: TestRecoveryClock().clock,
+            persistConfig: { _ in }
+        )
+
+        await store.refresh()
+        XCTAssertEqual(store.status, .error("Hatalı şifre"))
+        XCTAssertTrue(store.lastRefreshFailed)
+
+        await store.refresh()
+        await store.refresh()
+
+        XCTAssertEqual(store.status, .error("Hatalı şifre"))
+        XCTAssertNotEqual(store.status, .error("Oturum hatası"))
+        XCTAssertTrue(store.lastRefreshFailed)
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.filter { $0 == "login" }.count, 1)
+    }
 }

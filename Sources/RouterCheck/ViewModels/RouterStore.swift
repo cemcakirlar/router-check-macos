@@ -204,6 +204,9 @@ public final class RouterStore {
     private var shouldRefreshAfterDeferredReconnect = false
     private var resumeAutoRefreshAfterLogin = false
     private var hasAttemptedEmptyTelemetryRelogin = false
+    /// Login error from the one empty-provider re-login attempt. Later polls
+    /// rethrow this instead of replacing it with a session error.
+    private var lastEmptyTelemetryReloginError: Error?
 
     public var colorScheme: ColorScheme? {
         switch config.themeMode {
@@ -374,6 +377,11 @@ public final class RouterStore {
 
     // MARK: - Refresh & Telemetry Fetching
 
+    private func resetEmptyTelemetryReloginGuard() {
+        hasAttemptedEmptyTelemetryRelogin = false
+        lastEmptyTelemetryReloginError = nil
+    }
+
     public func refresh() async {
         guard hasValidRouterHost,
               !isLoggedOut,
@@ -462,19 +470,33 @@ public final class RouterStore {
                 if !hasAttemptedEmptyTelemetryRelogin {
                     hasAttemptedEmptyTelemetryRelogin = true
                     status = .loggingIn
-                    try await client.login(password: config.router_password)
+                    do {
+                        try await client.login(password: config.router_password)
+                    } catch {
+                        if Self.isCancellationError(error) || Task.isCancelled {
+                            resetEmptyTelemetryReloginGuard()
+                        } else {
+                            // Keep the original login failure. Later polls must not
+                            // replace it with a session error after the guard is set.
+                            lastEmptyTelemetryReloginError = error
+                        }
+                        throw error
+                    }
+                    lastEmptyTelemetryReloginError = nil
                     if stopIfStaleOrCancelled() { return }
                     data = try await client.fetchRouterData()
                     if stopIfStaleOrCancelled() { return }
+                } else if let lastEmptyTelemetryReloginError {
+                    throw lastEmptyTelemetryReloginError
                 }
                 if data.isMissingNetworkProvider {
                     // Login did not restore a session. Do not mark the refresh
                     // connected with public fields that hide the failure.
                     throw ZTEError.sessionNotEstablished
                 }
-                hasAttemptedEmptyTelemetryRelogin = false
+                resetEmptyTelemetryReloginGuard()
             } else {
-                hasAttemptedEmptyTelemetryRelogin = false
+                resetEmptyTelemetryReloginGuard()
             }
 
             if stopIfStaleOrCancelled() { return }
@@ -671,7 +693,7 @@ public final class RouterStore {
                 return
             }
             isLoggedOut = false
-            hasAttemptedEmptyTelemetryRelogin = false
+            resetEmptyTelemetryReloginGuard()
             if !isRecoveryOperationActive {
                 await performTrackedRefresh()
                 if Task.isCancelled {
@@ -723,7 +745,7 @@ public final class RouterStore {
             await previousPolling?.value
             await previousRefresh?.value
             self.isLoggedOut = true
-            self.hasAttemptedEmptyTelemetryRelogin = false
+            resetEmptyTelemetryReloginGuard()
             self.resumeAutoRefreshAfterLogin = wasAutoRefresh
             self.routerData = nil
             self.status = .offline
@@ -1022,7 +1044,7 @@ public final class RouterStore {
         refreshGeneration &+= 1
         isLoggedOut = false
         resumeAutoRefreshAfterLogin = false
-        hasAttemptedEmptyTelemetryRelogin = false
+        resetEmptyTelemetryReloginGuard()
         isReconfiguringAfterSettingsChange = true
         shouldRefreshAfterDeferredReconnect = false
         routerData = nil

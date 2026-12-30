@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 🐛 Bug Fixes
 - fix(auth): restore automatic login when telemetry returns without `network_provider`, even if public fields are present
+- fix(auth): keep the original login error when the empty-provider re-login fails, instead of replacing it on later polls
 
 ### Maintenance & Tooling
 - docs: add the missing persistent logout fix to the v1.1.1 changelog (#32)
