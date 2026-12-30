@@ -308,8 +308,11 @@ fi
 RELEASE_NOTES+="---\n\n"
 RELEASE_NOTES+="### 🍏 macOS Installation & Gatekeeper Note\n"
 RELEASE_NOTES+="Because this open-source build is distributed outside the Mac App Store without a paid Apple Developer ID, macOS Gatekeeper may show a warning (*\"Apple could not verify...\"*) on first launch.\n\n"
-RELEASE_NOTES+="**To open the app, run this single command in Terminal:**\n"
-RELEASE_NOTES+="\`\`\`bash\nxattr -cr \"/Applications/Router Check.app\"\n\`\`\`\n"
+RELEASE_NOTES+="**To open the app, run the command in Terminal that matches where the app is installed.**\n\n"
+RELEASE_NOTES+="For \`/Applications\`:\n"
+RELEASE_NOTES+="\`\`\`bash\nxattr -cr \"/Applications/Router Check.app\"\n\`\`\`\n\n"
+RELEASE_NOTES+="For \`~/Applications\` (use \`\$HOME\`, because \`~\` is not expanded inside quotes):\n"
+RELEASE_NOTES+="\`\`\`bash\nxattr -cr \"\$HOME/Applications/Router Check.app\"\n\`\`\`\n"
 RELEASE_NOTES+="*Alternatively, open **System Settings ➔ Privacy & Security** and click **Open Anyway**.* \n\n"
 
 if [ ${#FEATS[@]} -eq 0 ] && [ ${#FIXES[@]} -eq 0 ] && [ ${#PERFS[@]} -eq 0 ] && [ ${#CHORES[@]} -eq 0 ] && [ ${#OTHERS[@]} -eq 0 ]; then
