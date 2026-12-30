@@ -3,22 +3,41 @@
 All notable changes to the Router Check for macOS project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v1.1.1] - 2026-12-30
 
-### Bug Fixes
-- fix(a11y): add Turkish accessibility labels, hints, and identifiers across key views, raise tiny fonts to readable sizes, improve `SignalGrade` light-mode contrast, and add visible/VoiceOver copy feedback for Cell ID (#16)
-- fix(ui): show `--` instead of fabricated zeros/defaults for missing telemetry, add tooltip/selection/copy for long values, and mark sparklines/stats with a label showing the last 50 samples (#18)
-- fix(ux): sanitize error messages with expandable technical details, constrain header status pill, improve popover states/actions and error colors, add first-run guidance, and add `Cmd+,` Settings shortcut (#14)
-- fix(net): harden telemetry lossy decoding, non-JSON/HTML/session-expiry error mapping, and empty `network_provider` re-login guard (#17)
-- fix(auth): make Logout persistent by stopping auto-refresh, blocking automatic re-login, clearing stale state and errors, adding logout confirmation, and resuming on explicit login or credential change (#13)
+### 🐛 Bug Fixes
+- fix(a11y): add accessibility labels, readable fonts, and copy feedback (#36) (`d338a8f`)
+- fix(ui): show missing data honestly and clarify sparkline history (#35) (`b58da0b`)
+- fix(ux): sanitize error messages, prevent overflow, and improve connection guidance (#34) (`f8e5ed0`)
+- fix(net): harden telemetry decoding and session-expiry detection (#33) (`7557c25`)
 
-### Performance & Refactoring
-- refactor: extract shared `MetricStats` helpers, separate `SignalGrade` domain model from SwiftUI color presentation, remove force unwraps, and add typed `ThemeMode`/`StartupVisibility` config wrappers (#19)
+### ⚡ Performance & Refactoring
+- refactor: deduplicate metrics, remove force unwraps, and type config modes (#37) (`d1a6817`)
 
-### Maintenance & Tooling
-- docs(release): document both install paths in the Gatekeeper note generated in release notes, including the quoted `$HOME` command
-- docs: align `README.md` and `AGENTS.md` with current install paths, first-run setup, recovery cleanup, UI language exceptions, Keychain storage, unit tests, and build tooling (#21)
-- chore(build): fail visibly and verify ad-hoc signatures with `codesign --verify --deep --strict`, validate/generate `Info.plist` safely with `plutil`, and make `make clean` / `--clean` clean-only (#20)
+### 🔧 Maintenance & Tooling
+- docs(release): show both install paths in generated Gatekeeper notes (#40) (`187a556`)
+- docs: align install, setup, recovery, and contributor docs with current behavior (#39) (`dfc9d21`)
+- chore(build): verify signatures, generate Info.plist safely, separate clean (#38) (`f88e8f9`)
+
+---
+
+### 🍏 macOS Installation & Gatekeeper Note
+Because this open-source build is distributed outside the Mac App Store without a paid Apple Developer ID, macOS Gatekeeper may show a warning (*"Apple could not verify..."*) on first launch.
+
+**To open the app, run the command in Terminal that matches where the app is installed.**
+
+For `/Applications`:
+```bash
+xattr -cr "/Applications/Router Check.app"
+```
+
+For `~/Applications` (use `$HOME`, because `~` is not expanded inside quotes):
+```bash
+xattr -cr "$HOME/Applications/Router Check.app"
+```
+*Alternatively, open **System Settings ➔ Privacy & Security** and click **Open Anyway**.* 
+
+
 
 ## [v1.1.0] - 2026-12-28
 
