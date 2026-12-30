@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - refactor: extract shared `MetricStats` helpers, separate `SignalGrade` domain model from SwiftUI color presentation, remove force unwraps, and add typed `ThemeMode`/`StartupVisibility` config wrappers (#19)
 
 ### Maintenance & Tooling
+- docs: align `README.md` and `AGENTS.md` with current install paths, first-run setup, recovery cleanup, UI language exceptions, Keychain storage, unit tests, and build tooling (#21)
 - chore(build): fail visibly and verify ad-hoc signatures with `codesign --verify --deep --strict`, validate/generate `Info.plist` safely with `plutil`, and make `make clean` / `--clean` clean-only (#20)
 
 ## [v1.1.0] - 2026-12-28
