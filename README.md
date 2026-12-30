@@ -92,7 +92,6 @@ The workflow disconnects PPP, confirms the disconnect, switches to 3G (`Only_WCD
 - **Forced termination:** Force quitting, a crash, or the termination signals sent by `make stop` (also used by `make run` and `make install`) can end the app without the quit guard or cleanup. The router may be left disconnected or in 3G mode; use the router's web interface to restore it.
 
 ---
----
 
 ## 🛠️ Developer and Build Commands
 

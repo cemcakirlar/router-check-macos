@@ -128,7 +128,7 @@ All Makefile targets are thin wrappers around `scripts/*.sh`. Use the repository
 | `make logs` | Runs `scripts/logs.sh`: `log stream` filtered to the `RouterCheck` process/image. |
 | `make clean` | Runs `scripts/build.sh --clean-only`: deletes `.build/` and `build/` and exits without rebuilding. |
 | `make release-dry-run` | Runs `scripts/release.sh [patch] --dry-run` (or uses `VERSION=<x.y.z>` when supplied). Simulates the release without writing any files or changing state: no release-notes file under `.build/`, no `VERSION`/`BUILD_NUMBER`/`CHANGELOG.md` writes, no commit, no tag, no push, and no GitHub action. |
-| `make release-patch` / `release-minor` / `release-major` | Runs `scripts/release.sh patch|minor|major`. Maintainer/owner only; see Release Rules. |
+| `make release-patch` / `release-minor` / `release-major` | Runs `scripts/release.sh patch\|minor\|major`. Maintainer/owner only; see Release Rules. |
 | `make release-publish VERSION=<x.y.z>` | Runs `scripts/release.sh <x.y.z>` (defaults to `patch` when `VERSION` is omitted). Maintainer/owner only. |
 
 Additional script options not exposed through the Makefile:
@@ -155,7 +155,7 @@ Direct commands:
   - `HeaderView`: the English tagline "Live Diagnostic Dashboard".
   - `SignalGrade`: the English grade labels "Excellent", "Good", "Fair", and "Poor", shown in `SignalCardView` and `MenuBarPopoverView`.
   - `SpeedCardView`: bilingual download and upload labels that append "(Download)" and "(Upload)" to the Turkish words, plus bilingual session labels that pair the Turkish word for session with "DL:" and "UL:".
-  - `NetworkInfoCardView`: the English label "Netmask", the label "WiFi MAC", a bilingual connected PPP status that appends "(Connected)" to the Turkish word, and a bilingual WiFi clients label. Other PPP states are shown as the capitalized raw router value.
+  - `NetworkInfoCardView`: the English label "Netmask", the label "WiFi MAC", a bilingual connected PPP status that appends "(Connected)" to the Turkish word, and a bilingual WiFi clients label.
   - `MenuBarPopoverView`: a bilingual cell label that appends "(Cell ID)" to the Turkish word, a bilingual quality label that pairs "SNR" with the Turkish word, and the "EARFCN:" prefix.
   - `SystemInfoCardView`: bilingual hardware and software labels that pair the Turkish words with "/ HW" and "/ FW", plus the "DL:" and "UL:" prefixes. The selected network mode is shown as the raw router value.
   - `Formatters`: English-style duration suffixes `h`, `m`, and `s` (for example `1h 02m 03s`) and the "CID" prefix in the menu bar label.
