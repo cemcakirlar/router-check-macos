@@ -3,6 +3,11 @@
 All notable changes to the Router Check for macOS project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Maintenance & Tooling
+- docs: add the missing persistent logout fix to the v1.1.1 changelog (#32)
+
 ## [v1.1.1] - 2026-12-30
 
 ### 🐛 Bug Fixes
@@ -10,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - fix(ui): show missing data honestly and clarify sparkline history (#35) (`b58da0b`)
 - fix(ux): sanitize error messages, prevent overflow, and improve connection guidance (#34) (`f8e5ed0`)
 - fix(net): harden telemetry decoding and session-expiry detection (#33) (`7557c25`)
+- fix(auth): make Logout persistent by stopping automatic re-login (#32) (`2bc7729`)
 
 ### ⚡ Performance & Refactoring
 - refactor: deduplicate metrics, remove force unwraps, and type config modes (#37) (`d1a6817`)
