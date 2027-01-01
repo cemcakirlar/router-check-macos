@@ -34,9 +34,12 @@ A native macOS management and diagnostics app for ZTE mobile 4G/5G routers (MF28
 - **Version Display**:
   - The menu bar popover footer and the main window footer show the app version read from the bundled `Info.plist` (`v<version> (<build>)` and `Router Check v<version> (<build>)`); the About panel shows the version and build.
 - **Settings Panel**:
-  - Router IP/Host and password configuration. Accepted host formats: IPv4 (`192.168.0.1`), hostname (`router.local`), optional port (`192.168.0.1:8080`), or IPv6 (`[fe80::1]` / `[fe80::1]:8080`, with plain `fe80::1` normalized to bracketed form). Surrounding whitespace and a trailing slash are trimmed; schemes (`http://`), paths, queries, fragments, userinfo (`@`), and whitespace/control characters are rejected. Invalid hosts are shown inline and are not saved. If a persisted host is invalid, it is kept visible for correction and no network requests are made until it is fixed.
-  - Adjustable automatic polling interval in minutes: range 1–1440 minutes with quick presets 1, 2, 5, 10, 15, and 30 minutes. A stored value above 1440 is treated as legacy milliseconds and converted automatically.
-  - Theme selection (System, Dark, Light), auto-refresh on startup toggle, and main-window visibility on startup toggle.
+  - The settings sheet has a header with the `Ayarlar` title and a close (`xmark`) button, and four tabs: **Genel** (appearance theme picker and polling interval), **Başlangıç** (startup toggles with short captions), **Router** (host and password), and **Hakkında** (app icon, name, version, description, and MIT license).
+  - Router IP/Host and password configuration in the **Router** tab. Accepted host formats: IPv4 (`192.168.0.1`), hostname (`router.local`), optional port (`192.168.0.1:8080`), or IPv6 (`[fe80::1]` / `[fe80::1]:8080`, with plain `fe80::1` normalized to bracketed form). Surrounding whitespace and a trailing slash are trimmed; schemes (`http://`), paths, queries, fragments, userinfo (`@`), and whitespace/control characters are rejected. Invalid hosts are shown inline and are not saved. If a persisted host is invalid, it is kept visible for correction and no network requests are made until it is fixed.
+  - Adjustable automatic polling interval in minutes in the **Genel** tab: range 1–1440 minutes with quick presets 1, 2, 5, 10, 15, and 30 minutes. A stored value above 1440 is treated as legacy milliseconds and converted automatically.
+  - Theme selection (System, Dark, Light) with live preview in the **Genel** tab; canceling reverts the preview. Auto-refresh on startup and main-window visibility toggles live in the **Başlangıç** tab.
+  - The **Hakkında** tab shows the app icon, the `Router Check` name, the version and build from `Info.plist` (for example `Sürüm 1.1.2 (Build 5)`), a short Turkish description, and the MIT license line.
+  - Editing uses a draft: changes are applied only with **Kaydet** and discarded with **İptal**, the close button, or Esc.
   - The router password is stored in the macOS Keychain. All other settings are persisted at `~/Library/Application Support/RouterCheck/config.json`.
   - A plaintext password left in an older `config.json` is migrated to the Keychain on launch and removed from the file. If the Keychain already holds a password, that one is kept. If the Keychain cannot be read or the migration fails, the old file is left unchanged and a warning is shown.
 
@@ -57,7 +60,7 @@ The app interface is mostly Turkish. The controls below are described in English
 - Click the gear button in the dashboard header.
 - Use the Settings button in a dashboard setup, error, or configuration warning banner, or in the menu bar popover while the app is not connected.
 
-Settings cannot be saved while Cell Recovery or a cleanup retry is running. Most Settings entry points are also disabled while an action is in progress, a confirmation is open, or the app is reconnecting after a settings change.
+Unsaved edits stay in a draft until you press **Kaydet** (Enter). **İptal** (Esc) or the header close button discards the draft and reverts any live theme preview. Settings cannot be saved while Cell Recovery or a cleanup retry is running; the reason is shown next to the disabled Save button. Most Settings entry points are also disabled while an action is in progress, a confirmation is open, or the app is reconnecting after a settings change.
 
 ### Polling Interval
 
