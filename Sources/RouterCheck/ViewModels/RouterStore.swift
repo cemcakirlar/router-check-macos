@@ -31,7 +31,6 @@ public enum RouterAction: Equatable, Sendable {
 
 public enum ConfirmationSource: Equatable, Sendable {
     case mainWindow
-    case popover
 }
 
 public enum PendingAction: Equatable, Sendable {

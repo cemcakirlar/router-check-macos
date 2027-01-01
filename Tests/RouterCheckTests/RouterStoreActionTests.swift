@@ -167,8 +167,8 @@ final class RouterStoreActionTests: XCTestCase {
         let eventsAfterCancel = await client.recordedEvents()
         XCTAssertEqual(eventsAfterCancel, [])
 
-        store.requestDisconnectPPP(source: .popover)
-        XCTAssertEqual(store.pendingConfirmation?.source, .popover)
+        store.requestDisconnectPPP()
+        XCTAssertEqual(store.pendingConfirmation?.source, .mainWindow)
         await store.confirmPendingConfirmation()
 
         XCTAssertNil(store.pendingConfirmation)
@@ -178,7 +178,7 @@ final class RouterStoreActionTests: XCTestCase {
         XCTAssertEqual(store.actionFeedback, .success("PPP bağlantısı kesildi."))
     }
 
-    func testCellRecoveryRequiresConfirmationAtBothEntryPoints() async {
+    func testCellRecoveryRequiresConfirmationBeforeStarting() async {
         let client = MockRouterClient()
         let store = makeStore(client: client)
 
@@ -194,8 +194,8 @@ final class RouterStoreActionTests: XCTestCase {
         XCTAssertNil(store.pendingConfirmation)
         XCTAssertEqual(store.recoveryStep, .idle)
 
-        store.requestStartCellRecovery(source: .popover)
-        XCTAssertEqual(store.pendingConfirmation?.source, .popover)
+        store.requestStartCellRecovery()
+        XCTAssertEqual(store.pendingConfirmation?.source, .mainWindow)
         let eventsWhilePending = await client.recordedEvents()
         XCTAssertEqual(eventsWhilePending, [])
 
@@ -217,7 +217,7 @@ final class RouterStoreActionTests: XCTestCase {
         XCTAssertEqual(eventsAfterEmptyConfirm, [])
 
         store.requestDisconnectPPP(source: .mainWindow)
-        store.requestStartCellRecovery(source: .popover)
+        store.requestStartCellRecovery()
         XCTAssertEqual(store.pendingConfirmation?.action, .disconnectPPP)
         XCTAssertEqual(store.pendingConfirmation?.source, .mainWindow)
 
@@ -353,7 +353,7 @@ final class RouterStoreActionTests: XCTestCase {
         await started.wait()
         XCTAssertTrue(store.isRecovering)
 
-        store.requestStartCellRecovery(source: .popover)
+        store.requestStartCellRecovery()
         XCTAssertNil(store.pendingConfirmation)
         store.requestDisconnectPPP(source: .mainWindow)
         XCTAssertNil(store.pendingConfirmation)
