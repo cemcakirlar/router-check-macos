@@ -30,7 +30,7 @@ A native macOS management and diagnostics app for ZTE mobile 4G/5G routers (MF28
 - **macOS Menu Bar Support**:
   - Live status in the menu bar while connected (for example, `🌐 4G   ⚡ 18.0 dB   📍 CID 123456`). The network type is shown as reported by the router; a missing network type or Cell ID falls back to `--`, and a missing SINR falls back to `-- dB`.
   - Separate status labels while Cell Recovery is running, while connecting or logging in, after an error, and while offline.
-  - Popover with a signal bar, key metrics, manual refresh, opening the main window, starting Cell Recovery, the app version from `Info.plist` in the footer next to Quit, and quitting the app. When the app is not connected, the popover also offers retry (or login after logout) and Settings.
+  - Popover with a signal bar, key metrics, manual refresh, opening the main window, the app version from `Info.plist` in the footer next to Quit, and quitting the app. When the app is not connected, the popover also offers retry (or login after logout) and Settings.
 - **Version Display**:
   - The menu bar popover footer and the main window footer show the app version read from the bundled `Info.plist` (`v<version> (<build>)` and `Router Check v<version> (<build>)`); the About panel shows the version and build.
 - **Settings Panel**:
@@ -85,7 +85,7 @@ Logging out from the dashboard header asks for confirmation, stops automatic pol
 
 ## Cell Recovery Behavior
 
-Starting Cell Recovery from the dashboard header or the menu bar popover asks for confirmation. Automatic polling is paused while it runs. If the app is not connected and cannot establish a connection first, recovery stops with an error before sending any recovery command.
+Starting Cell Recovery from the dashboard header asks for confirmation; the menu bar popover has no recovery action. Automatic polling is paused while it runs. If the app is not connected and cannot establish a connection first, recovery stops with an error before sending any recovery command.
 
 The workflow disconnects PPP, confirms the disconnect, switches to 3G (`Only_WCDMA`), waits for 3G registration, switches to automatic mode (`NETWORK_auto`), waits for 4G/LTE/5G registration, reconnects PPP, and confirms the connection. Each wait has a limited number of attempts.
 

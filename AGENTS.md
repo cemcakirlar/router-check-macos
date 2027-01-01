@@ -24,7 +24,7 @@ Main capabilities implemented in the codebase:
 
 ### Cell recovery cleanup
 
-- **Start:** the UI requires confirmation. `RouterStore.startCellRecovery()` stops polling, waits for in-flight refresh and login work, and, if not connected, performs one refresh. If that does not connect, the result is `.failed` and no recovery commands are sent.
+- **Start:** the dashboard header requires confirmation (the menu bar popover has no recovery action). `RouterStore.startCellRecovery()` stops polling, waits for in-flight refresh and login work, and, if not connected, performs one refresh. If that does not connect, the result is `.failed` and no recovery commands are sent.
 - **Cancellation:** `abortCellRecovery()` only sets a flag that the workflow checks between steps, so the current request or sleep finishes first. The cancel control exists only in `CellRecoveryBannerView`. Cancelling before the disconnect step sends no recovery or cleanup commands. A cancellation whose cleanup succeeds (or was not needed) returns to `.idle`, which hides the banner.
 - **Failure:** a thrown command error or an exhausted verification loop ends the workflow. If cleanup succeeds, the result is a dismissible `.failed` state.
 - **Cleanup:** once the disconnect step has been entered, any cancellation or failure calls `CellRecoveryWorkflow.restoreNetwork(using:)`. It always sends `NETWORK_auto` and then a PPP connect, even if the bearer was never changed, and attempts the connect even when the bearer command fails. It does not record or restore the pre-recovery bearer or PPP state. Success only means both commands were accepted; cleanup does not poll to verify registration or the PPP connection. Afterwards `RouterStore` resumes polling or performs one refresh.

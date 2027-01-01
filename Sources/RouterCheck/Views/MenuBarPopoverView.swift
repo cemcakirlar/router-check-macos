@@ -425,16 +425,6 @@ public struct MenuBarPopoverView: View {
                 .font(.caption)
                 .accessibilityIdentifier("popover.footerMainWindow")
 
-                Text("·").foregroundStyle(.secondary)
-
-                Button(store.isRecovering ? "Kurtarılıyor..." : "⚡ Hücreyi Kurtar") {
-                    store.requestStartCellRecovery(source: .popover)
-                }
-                .buttonStyle(.link)
-                .font(.caption)
-                .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
-                .accessibilityIdentifier("popover.footerRecovery")
-
                 Spacer()
 
                 Text(appVersion.compactDisplay)
@@ -458,27 +448,6 @@ public struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 360)
         .preferredColorScheme(store.colorScheme)
-        .alert(
-            store.pendingConfirmation?.action.title ?? "",
-            isPresented: Binding(
-                get: { store.pendingConfirmation?.source == .popover },
-                set: { isPresented in
-                    if !isPresented {
-                        store.cancelPendingConfirmation()
-                    }
-                }
-            )
-        ) {
-            Button(store.pendingConfirmation?.action.confirmButtonTitle ?? "Onayla", role: .destructive) {
-                guard let pending = store.pendingConfirmation else { return }
-                Task { await store.performConfirmedAction(pending) }
-            }
-            Button("Vazgeç", role: .cancel) {
-                store.cancelPendingConfirmation()
-            }
-        } message: {
-            Text(store.pendingConfirmation?.action.message ?? "")
-        }
     }
 
     private var recoveryBannerColor: Color {
