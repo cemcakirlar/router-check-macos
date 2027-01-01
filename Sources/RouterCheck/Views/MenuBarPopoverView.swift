@@ -5,6 +5,7 @@ public struct MenuBarPopoverView: View {
     @Bindable public var store: RouterStore
     @Environment(\.openWindow) private var openWindow
     @State private var isTechnicalErrorExpanded = false
+    private let appVersion = AppVersion.current
 
     public init(store: RouterStore) {
         self.store = store
@@ -435,6 +436,14 @@ public struct MenuBarPopoverView: View {
                 .accessibilityIdentifier("popover.footerRecovery")
 
                 Spacer()
+
+                Text(appVersion.compactDisplay)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Uygulama sürümü \(appVersion.compactDisplay)")
+                    .accessibilityIdentifier("popover.version")
 
                 Button("Çıkış") {
                     NSApplication.shared.terminate(nil)
