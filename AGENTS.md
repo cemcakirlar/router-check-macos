@@ -84,7 +84,7 @@ Main capabilities implemented in the codebase:
 │   ├── ViewModels/
 │   │   └── RouterStore.swift      # @MainActor @Observable app state, polling, auth, PPP, recovery state
 │   ├── Utils/
-│   │   ├── AppVersion.swift       # Bundled version/build formatting for popover, main window, and About displays
+│   │   ├── AppVersion.swift       # Bundled version/build formatting for the popover and main window footers and the About panel
 │   │   ├── CopyFeedbackState.swift # Transient copy confirmation state
 │   │   ├── ErrorPresentation.swift # User-facing error messages and sanitized technical details
 │   │   ├── Formatters.swift       # Speed, byte, duration, placeholder, and menu bar label helpers
@@ -160,7 +160,7 @@ Direct commands:
   - `MenuBarPopoverView`: a bilingual cell label that appends "(Cell ID)" to the Turkish word, a bilingual quality label that pairs "SNR" with the Turkish word, and the "EARFCN:" prefix.
   - `SystemInfoCardView`: bilingual hardware and software labels that pair the Turkish words with "/ HW" and "/ FW", plus the "DL:" and "UL:" prefixes. The selected network mode is shown as the raw router value.
   - `Formatters`: English-style duration suffixes `h`, `m`, and `s` (for example `1h 02m 03s`) and the "CID" prefix in the menu bar label.
-  - Other existing strings of the same kind: "Cell ID:" and bilingual "Cell ID" copy tooltips and accessibility text in `SignalCardView`, "Router IP / Host" in `SettingsSheetView`, and the `Sürüm ... (Build ...)` / `(Build ...)` version labels from `AppVersion.swift` used in the About panel and app footers.
+  - Other existing strings of the same kind: "Cell ID:" and bilingual "Cell ID" copy tooltips and accessibility text in `SignalCardView`, "Router IP / Host" in `SettingsSheetView`, and the version strings from `AppVersion.swift`: the popover and main window footers use `compactDisplay` (for example `v1.1.2 (5)`) with Turkish accessibility labels, and the standard About panel uses `applicationVersion` plus `aboutBuildLabel` (`Build 5`), so macOS renders the localized label (for example `Sürüm 1.1.2 (Build 5)` on a Turkish system). `aboutDisplay` (`Sürüm 1.1.2 (Build 5)`) is not used in the UI yet; it is reserved for a future in-app About surface.
 
   Leave these existing English strings untouched in unrelated tasks.
 - All documentation (`README.md`, `AGENTS.md`, `CHANGELOG.md`, and any other docs) must be written in English only. Do not write Turkish or multilingual documentation unless the owner explicitly requests it in that work item. Do not mix languages within a file you touch. If an existing file does not follow the rule, note in the PR that it is an existing file left untouched for a separate task.
