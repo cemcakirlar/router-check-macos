@@ -4,6 +4,7 @@ import AppKit
 public struct DashboardView: View {
     @Bindable public var store: RouterStore
     @State private var isTechnicalErrorExpanded = false
+    private let appVersion = AppVersion.current
 
     public init(store: RouterStore) {
         self.store = store
@@ -177,6 +178,22 @@ public struct DashboardView: View {
                 .animation(.easeInOut(duration: 0.2), value: store.dataFreshness)
             }
             .scrollBounceBehavior(.basedOnSize)
+
+            Divider()
+
+            HStack {
+                Spacer(minLength: 0)
+
+                Text("Router Check \(appVersion.compactDisplay)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Router Check sürüm \(appVersion.compactDisplay)")
+                    .accessibilityIdentifier("dashboard.version")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
         }
         .frame(minWidth: 860, idealWidth: 880, minHeight: 580, idealHeight: 585)
         .background(Color(nsColor: .windowBackgroundColor))
