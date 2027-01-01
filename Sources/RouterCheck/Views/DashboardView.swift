@@ -9,6 +9,11 @@ public struct DashboardView: View {
         self.store = store
     }
 
+    private var presentedConfirmation: PendingConfirmation? {
+        guard let pending = store.pendingConfirmation, pending.source == .mainWindow else { return nil }
+        return pending
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             HeaderView(store: store)
@@ -191,25 +196,25 @@ public struct DashboardView: View {
             SettingsSheetView(store: store)
         }
         .alert(
-            store.pendingConfirmation?.action.title ?? "",
+            presentedConfirmation?.action.title ?? "",
             isPresented: Binding(
-                get: { store.pendingConfirmation?.source == .mainWindow },
+                get: { presentedConfirmation != nil },
                 set: { isPresented in
                     if !isPresented {
                         store.cancelPendingConfirmation()
                     }
                 }
-            )
-        ) {
-            Button(store.pendingConfirmation?.action.confirmButtonTitle ?? "Onayla", role: .destructive) {
-                guard let pending = store.pendingConfirmation else { return }
+            ),
+            presenting: presentedConfirmation
+        ) { pending in
+            Button(pending.action.confirmButtonTitle, role: .destructive) {
                 Task { await store.performConfirmedAction(pending) }
             }
             Button("Vazgeç", role: .cancel) {
                 store.cancelPendingConfirmation()
             }
-        } message: {
-            Text(store.pendingConfirmation?.action.message ?? "")
+        } message: { pending in
+            Text(pending.action.message)
         }
     }
 }

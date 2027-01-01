@@ -227,6 +227,91 @@ final class RouterStoreActionTests: XCTestCase {
         XCTAssertEqual(eventsAfterRequests, [])
     }
 
+    // MARK: - Confirmation alert dismissal ordering
+
+    func testPopoverCellRecoveryConfirmationExecutesAfterAlertDismissalClearsPending() async {
+        let client = MockRouterClient()
+        let store = makeStore(client: client)
+
+        store.requestStartCellRecovery(source: .popover)
+        guard let presented = store.pendingConfirmation else {
+            return XCTFail("Expected a pending popover confirmation")
+        }
+        XCTAssertEqual(presented.source, .popover)
+
+        // Simulate SwiftUI writing the alert's isPresented binding to false
+        // before the confirm button action runs.
+        store.cancelPendingConfirmation()
+        XCTAssertNil(store.pendingConfirmation)
+
+        await store.performConfirmedAction(presented)
+
+        XCTAssertEqual(store.recoveryStep, .completed)
+        XCTAssertNil(store.pendingConfirmation)
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.filter { $0 == "disconnect" }.count, 1)
+    }
+
+    func testPopoverPPPDisconnectConfirmationExecutesAfterAlertDismissalClearsPending() async {
+        let client = MockRouterClient()
+        let store = makeStore(client: client)
+
+        store.requestDisconnectPPP(source: .popover)
+        guard let presented = store.pendingConfirmation else {
+            return XCTFail("Expected a pending popover confirmation")
+        }
+        XCTAssertEqual(presented.action, .disconnectPPP)
+
+        store.cancelPendingConfirmation()
+        XCTAssertNil(store.pendingConfirmation)
+
+        await store.performConfirmedAction(presented)
+
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.filter { $0 == "disconnect" }.count, 1)
+        XCTAssertEqual(store.actionFeedback, .success("PPP bağlantısı kesildi."))
+    }
+
+    func testPopoverLogoutConfirmationExecutesAfterAlertDismissalClearsPending() async {
+        let client = MockRouterClient()
+        let store = makeStore(client: client)
+
+        store.requestLogout(source: .popover)
+        guard let presented = store.pendingConfirmation else {
+            return XCTFail("Expected a pending popover confirmation")
+        }
+        XCTAssertEqual(presented.action, .logout)
+
+        store.cancelPendingConfirmation()
+        XCTAssertNil(store.pendingConfirmation)
+
+        await store.performConfirmedAction(presented)
+
+        XCTAssertTrue(store.isLoggedOut)
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.filter { $0 == "logout" }.count, 1)
+    }
+
+    func testMainWindowCellRecoveryConfirmationExecutesAfterAlertDismissalClearsPending() async {
+        let client = MockRouterClient()
+        let store = makeStore(client: client)
+
+        store.requestStartCellRecovery(source: .mainWindow)
+        guard let presented = store.pendingConfirmation else {
+            return XCTFail("Expected a pending main window confirmation")
+        }
+        XCTAssertEqual(presented.source, .mainWindow)
+
+        store.cancelPendingConfirmation()
+        XCTAssertNil(store.pendingConfirmation)
+
+        await store.performConfirmedAction(presented)
+
+        XCTAssertEqual(store.recoveryStep, .completed)
+        let events = await client.recordedEvents()
+        XCTAssertEqual(events.filter { $0 == "disconnect" }.count, 1)
+    }
+
     // MARK: - Settings save guard while action is running
 
     func testSettingsSaveDuringInFlightActionIsBlockedAndWorksAfterAction() async {
