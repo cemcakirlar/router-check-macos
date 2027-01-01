@@ -12,7 +12,7 @@ Main capabilities implemented in the codebase:
 - Live download/upload speed, session traffic counters, and monthly data usage and connection duration.
 - Network and device information: WAN/LAN IP, netmask, DHCP state, WiFi MAC, connected client count, PPP status with connect/disconnect actions, hardware/software versions, IMEI, MSISDN, and unread SMS count.
 - Cell recovery workflow (`CellRecoveryWorkflow`, driven by `RouterStore`): disconnect PPP, verify disconnect, switch bearer to 3G (`Only_WCDMA`), wait for 3G registration, switch to `NETWORK_auto`, wait for 4G/LTE/5G registration, reconnect PPP, verify connection. See [Cell recovery cleanup](#cell-recovery-cleanup) for the cancellation, failure, quit, and retry behavior.
-- macOS menu bar extra with a dynamic status label and rich popover (including the app version in its footer), a main dashboard window with a slim right-aligned version footer, and a settings sheet (router host, router password, polling interval in minutes, auto-refresh at startup, main window visibility at startup, appearance theme).
+- macOS menu bar extra with a dynamic status label and rich popover (including the app version in its footer), a main dashboard window with a slim right-aligned version footer, and a four-tab settings sheet (`Genel`, `Başlangıç`, `Router`, `Hakkında`) for the appearance theme, polling interval in minutes, auto-refresh at startup, main window visibility at startup, router host, router password, and app version/about information.
 
 ### Supported routers and scope
 
@@ -82,7 +82,8 @@ Main capabilities implemented in the codebase:
 │   │   ├── ZTEClient.swift        # Actor wrapping ZTE goform HTTP API, login, commands, AD token
 │   │   └── WindowManager.swift    # Main window show/hide/close behavior and WindowAccessor bridge
 │   ├── ViewModels/
-│   │   └── RouterStore.swift      # @MainActor @Observable app state, polling, auth, PPP, recovery state
+│   │   ├── RouterStore.swift      # @MainActor @Observable app state, polling, auth, PPP, recovery state
+│   │   └── SettingsDraft.swift    # Settings tab metadata and draft state, validation, save/cancel logic
 │   ├── Utils/
 │   │   ├── AppVersion.swift       # Bundled version/build formatting for the popover and main window footers and the About panel
 │   │   ├── CopyFeedbackState.swift # Transient copy confirmation state
@@ -99,7 +100,12 @@ Main capabilities implemented in the codebase:
 │       ├── SignalGrade+Color.swift # Adaptive light/dark SwiftUI colors for SignalGrade
 │       ├── SpeedCardView.swift
 │       ├── SystemInfoCardView.swift
-│       ├── SettingsSheetView.swift
+│       ├── SettingsSheetView.swift # Settings sheet shell: header, tab selection, error banner, save/cancel footer
+│       ├── Settings/
+│       │   ├── GeneralSettingsTab.swift # Genel tab: appearance theme picker and polling interval controls
+│       │   ├── StartupSettingsTab.swift # Başlangıç tab: startup auto-refresh and main window toggles
+│       │   ├── RouterSettingsTab.swift # Router tab: host field with validation/help and password SecureField
+│       │   └── AboutSettingsTab.swift # Hakkında tab: app icon, name, AppVersion display, description, MIT license
 │       └── Components/
 │           ├── CellRecoveryBannerView.swift
 │           ├── SignalMeterView.swift
@@ -160,7 +166,7 @@ Direct commands:
   - `MenuBarPopoverView`: a bilingual cell label that appends "(Cell ID)" to the Turkish word, a bilingual quality label that pairs "SNR" with the Turkish word, and the "EARFCN:" prefix.
   - `SystemInfoCardView`: bilingual hardware and software labels that pair the Turkish words with "/ HW" and "/ FW", plus the "DL:" and "UL:" prefixes. The selected network mode is shown as the raw router value.
   - `Formatters`: English-style duration suffixes `h`, `m`, and `s` (for example `1h 02m 03s`) and the "CID" prefix in the menu bar label.
-  - Other existing strings of the same kind: "Cell ID:" and bilingual "Cell ID" copy tooltips and accessibility text in `SignalCardView`, "Router IP / Host" in `SettingsSheetView`, and the version strings from `AppVersion.swift`: the popover and main window footers use `compactDisplay` (for example `v1.1.2 (5)`) with Turkish accessibility labels, and the standard About panel uses `applicationVersion` plus `aboutBuildLabel` (`Build 5`), so macOS renders the localized label (for example `Sürüm 1.1.2 (Build 5)` on a Turkish system). `aboutDisplay` (`Sürüm 1.1.2 (Build 5)`) is not used in the UI yet; it is reserved for a future in-app About surface.
+  - Other existing strings of the same kind: "Cell ID:" and bilingual "Cell ID" copy tooltips and accessibility text in `SignalCardView`, "Router IP / Host" in `RouterSettingsTab`, and the version strings from `AppVersion.swift`: the popover and main window footers use `compactDisplay` (for example `v1.1.2 (5)`) with Turkish accessibility labels, the standard About panel uses `applicationVersion` plus `aboutBuildLabel` (`Build 5`), so macOS renders the localized label (for example `Sürüm 1.1.2 (Build 5)` on a Turkish system), and the settings Hakkında tab uses `aboutDisplay` (`Sürüm 1.1.2 (Build 5)`).
 
   Leave these existing English strings untouched in unrelated tasks.
 - All documentation (`README.md`, `AGENTS.md`, `CHANGELOG.md`, and any other docs) must be written in English only. Do not write Turkish or multilingual documentation unless the owner explicitly requests it in that work item. Do not mix languages within a file you touch. If an existing file does not follow the rule, note in the PR that it is an existing file left untouched for a separate task.
@@ -186,7 +192,7 @@ Direct commands:
 - **Load errors:** a missing config file uses defaults without a warning. An unreadable or malformed file also uses defaults, adds a `configReadFailed` or `malformedConfig` warning, and is left untouched until the user saves settings. A valid persisted host is normalized; an invalid one is kept for correction with an `invalidHost` warning, and `RouterStore` makes no requests until it is fixed. Warnings surface in `RouterStore.configErrorMessage`.
 - **Password migration:** when a legacy file contains `router_password`, a non-empty existing Keychain password wins; otherwise a non-empty legacy password is written to the Keychain. The file is then rewritten without that key. If the Keychain read or the migration write fails, the legacy password is used for the session, a warning is added, and the file is not rewritten.
 - **Save errors:** `ConfigStore.save(_:)` validates the host and clamps the interval, then updates the Keychain (an empty password deletes the item) before writing the file. Keychain failures throw `keychainSaveFailed`. If the file write fails, it makes a best-effort rollback of the Keychain item and throws `configSaveFailed`. If the Keychain could not be read at load time, saving throws `passwordStateUnknown` unless the user entered a new, non-empty password. A failed save leaves the in-memory config unchanged.
-- `theme_mode` supports `"system"`, `"light"`, and `"dark"`; `main_window_on_startup` uses `"visible"` or `"hidden"`. The persisted fields remain strings, exposed through the typed `ThemeMode` and `StartupVisibility` enums via `AppConfig.themeMode` (unknown values read as `.system`) and `AppConfig.startupVisibility` (unknown values read as `.visible`). Keep these string values consistent across `AppConfig`, `RouterStore`, `SettingsSheetView`, and `WindowManager`.
+- `theme_mode` supports `"system"`, `"light"`, and `"dark"`; `main_window_on_startup` uses `"visible"` or `"hidden"`. The persisted fields remain strings, exposed through the typed `ThemeMode` and `StartupVisibility` enums via `AppConfig.themeMode` (unknown values read as `.system`) and `AppConfig.startupVisibility` (unknown values read as `.visible`). Keep these string values consistent across `AppConfig`, `RouterStore`, `SettingsDraft`, the settings tabs (`Views/Settings/`), and `WindowManager`.
 
 ### Commits
 

@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 🚀 Features
 - feat(ui): show the app version from `Info.plist` in the menu bar popover and main window footer, and reuse the helper in the About panel
+- feat(settings): redesign the settings sheet as a four-tab window (`Genel`, `Başlangıç`, `Router`, `Hakkında`) with the same draft save/cancel behavior, validation, and save blocking
 
 ## [v1.1.2] - 2026-12-30
 
