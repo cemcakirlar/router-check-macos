@@ -11,8 +11,8 @@ struct GeneralSettingsTab: View {
                     Text("Koyu").tag(ThemeMode.dark)
                     Text("Açık").tag(ThemeMode.light)
                 }
-                .onChange(of: draft.themeMode) { _, newTheme in
-                    RouterStore.applyThemeMode(newTheme)
+                .onChange(of: draft.themeMode) { _, _ in
+                    draft.applyThemePreview()
                 }
 
                 Text("Tema seçimi hemen önizlenir; İptal ederseniz kayıtlı tema geri yüklenir.")

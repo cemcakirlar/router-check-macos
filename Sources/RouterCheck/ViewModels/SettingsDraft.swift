@@ -125,9 +125,20 @@ public struct SettingsDraft: Equatable, Sendable {
         return saved
     }
 
+    /// Applies the draft theme as a live preview without persisting it.
+    @MainActor
+    public func applyThemePreview(
+        using applyTheme: @MainActor (ThemeMode) -> Void = { RouterStore.applyThemeMode($0) }
+    ) {
+        applyTheme(themeMode)
+    }
+
     /// Restores the persisted theme after a live preview change is cancelled.
     @MainActor
-    public func revertThemePreview(in store: RouterStore) {
-        RouterStore.applyThemeMode(store.config.themeMode)
+    public func revertThemePreview(
+        in store: RouterStore,
+        using applyTheme: @MainActor (ThemeMode) -> Void = { RouterStore.applyThemeMode($0) }
+    ) {
+        applyTheme(store.config.themeMode)
     }
 }

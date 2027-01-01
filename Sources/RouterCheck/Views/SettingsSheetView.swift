@@ -27,30 +27,30 @@ public struct SettingsSheetView: View {
                 GeneralSettingsTab(draft: $draft)
                     .tabItem {
                         Label(SettingsTab.general.title, systemImage: SettingsTab.general.systemImage)
+                            .accessibilityIdentifier(SettingsTab.general.accessibilityIdentifier)
                     }
                     .tag(SettingsTab.general)
-                    .accessibilityIdentifier(SettingsTab.general.accessibilityIdentifier)
 
                 StartupSettingsTab(draft: $draft)
                     .tabItem {
                         Label(SettingsTab.startup.title, systemImage: SettingsTab.startup.systemImage)
+                            .accessibilityIdentifier(SettingsTab.startup.accessibilityIdentifier)
                     }
                     .tag(SettingsTab.startup)
-                    .accessibilityIdentifier(SettingsTab.startup.accessibilityIdentifier)
 
                 RouterSettingsTab(draft: $draft)
                     .tabItem {
                         Label(SettingsTab.router.title, systemImage: SettingsTab.router.systemImage)
+                            .accessibilityIdentifier(SettingsTab.router.accessibilityIdentifier)
                     }
                     .tag(SettingsTab.router)
-                    .accessibilityIdentifier(SettingsTab.router.accessibilityIdentifier)
 
                 AboutSettingsTab()
                     .tabItem {
                         Label(SettingsTab.about.title, systemImage: SettingsTab.about.systemImage)
+                            .accessibilityIdentifier(SettingsTab.about.accessibilityIdentifier)
                     }
                     .tag(SettingsTab.about)
-                    .accessibilityIdentifier(SettingsTab.about.accessibilityIdentifier)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 

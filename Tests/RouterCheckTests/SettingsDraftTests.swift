@@ -199,11 +199,20 @@ final class SettingsDraftTests: XCTestCase {
         let store = makeStore(client: client, saveCount: saveCount)
         let originalConfig = store.config
         var draft = SettingsDraft(config: originalConfig)
+        var appliedThemes: [ThemeMode] = []
         draft.themeMode = .dark
         draft.routerIp = "10.0.0.99"
 
-        draft.revertThemePreview(in: store)
+        draft.applyThemePreview { appliedThemes.append($0) }
+        XCTAssertEqual(appliedThemes, [.dark], "Selecting a draft theme should preview it immediately")
 
+        draft.revertThemePreview(in: store) { appliedThemes.append($0) }
+
+        XCTAssertEqual(
+            appliedThemes,
+            [.dark, .system],
+            "Cancelling should re-apply the persisted theme after the live preview"
+        )
         XCTAssertEqual(store.config, originalConfig)
         XCTAssertEqual(store.config.themeMode, .system)
         XCTAssertEqual(saveCount.value, 0)
