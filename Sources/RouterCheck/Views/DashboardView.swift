@@ -4,13 +4,10 @@ import AppKit
 public struct DashboardView: View {
     @Bindable public var store: RouterStore
     @State private var isTechnicalErrorExpanded = false
+    private let appVersion = AppVersion.current
 
     public init(store: RouterStore) {
         self.store = store
-    }
-
-    private var presentedConfirmation: ConfirmationAlert? {
-        ConfirmationAlert.presented(store: store, source: .mainWindow)
     }
 
     public var body: some View {
@@ -181,6 +178,22 @@ public struct DashboardView: View {
                 .animation(.easeInOut(duration: 0.2), value: store.dataFreshness)
             }
             .scrollBounceBehavior(.basedOnSize)
+
+            Divider()
+
+            HStack {
+                Spacer(minLength: 0)
+
+                Text("Router Check \(appVersion.compactDisplay)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Router Check sürüm \(appVersion.compactDisplay)")
+                    .accessibilityIdentifier("dashboard.version")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
         }
         .frame(minWidth: 860, idealWidth: 880, minHeight: 580, idealHeight: 585)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -195,18 +208,25 @@ public struct DashboardView: View {
             SettingsSheetView(store: store)
         }
         .alert(
-            presentedConfirmation?.title ?? "",
-            isPresented: ConfirmationAlert.isPresentedBinding(store: store, source: .mainWindow),
-            presenting: presentedConfirmation
-        ) { alert in
-            Button(alert.confirmButtonTitle, role: .destructive) {
-                Task { await alert.confirm(using: store) }
+            store.pendingConfirmation?.action.title ?? "",
+            isPresented: Binding(
+                get: { store.pendingConfirmation?.source == .mainWindow },
+                set: { isPresented in
+                    if !isPresented {
+                        store.cancelPendingConfirmation()
+                    }
+                }
+            )
+        ) {
+            Button(store.pendingConfirmation?.action.confirmButtonTitle ?? "Onayla", role: .destructive) {
+                guard let pending = store.pendingConfirmation else { return }
+                Task { await store.performConfirmedAction(pending) }
             }
             Button("Vazgeç", role: .cancel) {
-                alert.cancel(using: store)
+                store.cancelPendingConfirmation()
             }
-        } message: { alert in
-            Text(alert.message)
+        } message: {
+            Text(store.pendingConfirmation?.action.message ?? "")
         }
     }
 }

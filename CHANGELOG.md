@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - feat(ui): show the app version from `Info.plist` in the menu bar popover and main window footer, and reuse the helper in the About panel
 
 ### 🐛 Bug Fixes
-- fix(menubar): start confirmed destructive actions from the menu bar popover
+- fix(menubar): remove the cell recovery action from the menu bar popover; confirmed recovery could not start from the popover, so recovery now starts only from the main window (#43)
 
 ## [v1.1.2] - 2026-12-30
 

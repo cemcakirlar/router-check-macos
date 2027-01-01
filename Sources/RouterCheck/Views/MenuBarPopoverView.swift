@@ -5,6 +5,7 @@ public struct MenuBarPopoverView: View {
     @Bindable public var store: RouterStore
     @Environment(\.openWindow) private var openWindow
     @State private var isTechnicalErrorExpanded = false
+    private let appVersion = AppVersion.current
 
     public init(store: RouterStore) {
         self.store = store
@@ -130,10 +131,6 @@ public struct MenuBarPopoverView: View {
             return "ZTE \(hw)"
         }
         return "Router Check"
-    }
-
-    private var presentedConfirmation: ConfirmationAlert? {
-        ConfirmationAlert.presented(store: store, source: .popover)
     }
 
     public var body: some View {
@@ -428,17 +425,15 @@ public struct MenuBarPopoverView: View {
                 .font(.caption)
                 .accessibilityIdentifier("popover.footerMainWindow")
 
-                Text("·").foregroundStyle(.secondary)
-
-                Button(store.isRecovering ? "Kurtarılıyor..." : "⚡ Hücreyi Kurtar") {
-                    store.requestStartCellRecovery(source: .popover)
-                }
-                .buttonStyle(.link)
-                .font(.caption)
-                .disabled(!store.canStartRecovery || store.isActionInFlight || store.pendingConfirmation != nil || store.isReconnectingAfterSettingsChange)
-                .accessibilityIdentifier("popover.footerRecovery")
-
                 Spacer()
+
+                Text(appVersion.compactDisplay)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Uygulama sürümü \(appVersion.compactDisplay)")
+                    .accessibilityIdentifier("popover.version")
 
                 Button("Çıkış") {
                     NSApplication.shared.terminate(nil)
@@ -453,20 +448,6 @@ public struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 360)
         .preferredColorScheme(store.colorScheme)
-        .alert(
-            presentedConfirmation?.title ?? "",
-            isPresented: ConfirmationAlert.isPresentedBinding(store: store, source: .popover),
-            presenting: presentedConfirmation
-        ) { alert in
-            Button(alert.confirmButtonTitle, role: .destructive) {
-                Task { await alert.confirm(using: store) }
-            }
-            Button("Vazgeç", role: .cancel) {
-                alert.cancel(using: store)
-            }
-        } message: { alert in
-            Text(alert.message)
-        }
     }
 
     private var recoveryBannerColor: Color {
