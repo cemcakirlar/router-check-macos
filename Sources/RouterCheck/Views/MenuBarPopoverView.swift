@@ -132,9 +132,8 @@ public struct MenuBarPopoverView: View {
         return "Router Check"
     }
 
-    private var presentedConfirmation: PendingConfirmation? {
-        guard let pending = store.pendingConfirmation, pending.source == .popover else { return nil }
-        return pending
+    private var presentedConfirmation: ConfirmationAlert? {
+        ConfirmationAlert.presented(store: store, source: .popover)
     }
 
     public var body: some View {
@@ -455,25 +454,18 @@ public struct MenuBarPopoverView: View {
         .frame(width: 360)
         .preferredColorScheme(store.colorScheme)
         .alert(
-            presentedConfirmation?.action.title ?? "",
-            isPresented: Binding(
-                get: { presentedConfirmation != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        store.cancelPendingConfirmation()
-                    }
-                }
-            ),
+            presentedConfirmation?.title ?? "",
+            isPresented: ConfirmationAlert.isPresentedBinding(store: store, source: .popover),
             presenting: presentedConfirmation
-        ) { pending in
-            Button(pending.action.confirmButtonTitle, role: .destructive) {
-                Task { await store.performConfirmedAction(pending) }
+        ) { alert in
+            Button(alert.confirmButtonTitle, role: .destructive) {
+                Task { await alert.confirm(using: store) }
             }
             Button("Vazgeç", role: .cancel) {
-                store.cancelPendingConfirmation()
+                alert.cancel(using: store)
             }
-        } message: { pending in
-            Text(pending.action.message)
+        } message: { alert in
+            Text(alert.message)
         }
     }
 
