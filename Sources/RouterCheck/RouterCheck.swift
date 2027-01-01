@@ -62,14 +62,15 @@ struct RouterCheckApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("Router Check Hakkında") {
-                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-                    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-                    NSApplication.shared.orderFrontStandardAboutPanel(
-                        options: [
-                            NSApplication.AboutPanelOptionKey.applicationName: "Router Check",
-                            NSApplication.AboutPanelOptionKey.version: "\(version) (Build \(build))"
-                        ]
-                    )
+                    let appVersion = AppVersion.current
+                    var options: [NSApplication.AboutPanelOptionKey: Any] = [
+                        NSApplication.AboutPanelOptionKey.applicationName: "Router Check",
+                        NSApplication.AboutPanelOptionKey.applicationVersion: appVersion.version
+                    ]
+                    if let buildLabel = appVersion.aboutBuildLabel {
+                        options[NSApplication.AboutPanelOptionKey.version] = buildLabel
+                    }
+                    NSApplication.shared.orderFrontStandardAboutPanel(options: options)
                 }
             }
             CommandGroup(replacing: .appSettings) {
